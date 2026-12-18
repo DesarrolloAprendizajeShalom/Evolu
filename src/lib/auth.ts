@@ -1,5 +1,6 @@
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
+import type { UsuarioSistema } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -56,4 +57,37 @@ export async function requireAuth(redirectTo = "/login") {
   }
 
   return user;
+}
+
+/**
+ * Returns the current authenticated user along with their active system profile
+ * in public.usuarios_sistema.
+ */
+export async function getCurrentSystemProfile(): Promise<{
+  authUserId: string;
+  email: string | null;
+  systemUser: UsuarioSistema | null;
+} | null> {
+  await io();
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user) {
+    return null;
+  }
+
+  const { data: systemUser } = await supabase
+    .from("usuarios_sistema")
+    .select("*")
+    .eq("auth_user_id", user.id)
+    .maybeSingle();
+
+  return {
+    authUserId: user.id,
+    email: user.email ?? null,
+    systemUser: (systemUser as UsuarioSistema | null) ?? null,
+  };
 }

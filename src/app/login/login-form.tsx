@@ -34,7 +34,7 @@ export function LoginForm({
 
       <p className="mb-6 text-sm text-[#3F3F3F]/80">
         Plataforma interna de Gestión del Talento y Movilidad Interna. Ingresa
-        con tu cuenta corporativa asignada.
+        con tu número de DNI o correo corporativo asignado.
       </p>
 
       {errorMessage ? (
@@ -51,18 +51,18 @@ export function LoginForm({
 
         <div>
           <label
-            htmlFor="email"
+            htmlFor="identifier"
             className="block text-sm font-medium text-[#3F3F3F]"
           >
-            Correo electrónico
+            DNI o correo corporativo
           </label>
           <input
-            id="email"
-            name="email"
-            type="email"
-            autoComplete="email"
+            id="identifier"
+            name="identifier"
+            type="text"
+            autoComplete="username"
             required
-            placeholder="usuario@shalomcontrol.com"
+            placeholder="Ej. 70603266 o usuario@shalomcontrol.com"
             className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#3F3F3F] outline-none transition focus:border-[#232D5C] focus:ring-2 focus:ring-[#232D5C]/15"
           />
         </div>
@@ -80,7 +80,7 @@ export function LoginForm({
             type="password"
             autoComplete="current-password"
             required
-            placeholder="Ingresa tu contraseña"
+            placeholder="Por defecto, tu número de DNI"
             className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#3F3F3F] outline-none transition focus:border-[#232D5C] focus:ring-2 focus:ring-[#232D5C]/15"
           />
         </div>
@@ -95,12 +95,12 @@ export function LoginForm({
       </form>
 
       <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-5 text-[#3F3F3F]/80">
-        El acceso es únicamente por invitación. Si aún no cuentas con usuario o
-        olvidaste tu contraseña, comunícate con{" "}
+        El acceso es administrado por{" "}
         <span className="font-semibold text-[#232D5C]">
           Desarrollo y Aprendizaje
         </span>
-        .
+        . Si aún no cuentas con usuario o necesitas restablecer tu clave,
+        solicítalo con tu DNI.
       </div>
     </div>
   );

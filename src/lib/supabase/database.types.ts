@@ -25,12 +25,20 @@ export type EstadoPdi = "pendiente" | "activo" | "en_riesgo" | "cerrado";
 export interface UsuarioSistema {
   id: string;
   auth_user_id: string | null;
+  dni: string | null;
   email: string;
   nombre_completo: string;
   rol: RolUsuario;
   activo: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface UsuarioSistemaDetalle extends UsuarioSistema {
+  padron: Pick<
+    PadronColaborador,
+    "id" | "dni" | "agencia_sede" | "puesto_actual" | "area" | "estado"
+  >[];
 }
 
 export interface PadronColaborador {

@@ -8,6 +8,7 @@ import type {
   PostulacionDetalle,
   ResultadoTalentoConColaborador,
   RolUsuario,
+  UsuarioSistemaDetalle,
 } from "./database.types";
 
 const ROLE_LABELS: Record<RolUsuario, string> = {
@@ -464,5 +465,41 @@ export async function getDashboardPostulacionesData(): Promise<DashboardPostulac
     motivos,
     resultadosPorConvocatoria,
   };
+}
+
+export async function getUsuariosSistema(): Promise<UsuarioSistemaDetalle[]> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("usuarios_sistema")
+      .select(
+        `
+        id,
+        auth_user_id,
+        dni,
+        email,
+        nombre_completo,
+        rol,
+        activo,
+        created_at,
+        updated_at,
+        padron:padron_colaboradores (
+          id,
+          dni,
+          agencia_sede,
+          puesto_actual,
+          area,
+          estado
+        )
+      `,
+      )
+      .order("created_at", { ascending: false });
+
+    if (error || !data) return [];
+    return data as unknown as UsuarioSistemaDetalle[];
+  } catch {
+    return [];
+  }
 }
 

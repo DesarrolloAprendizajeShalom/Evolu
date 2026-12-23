@@ -1,5 +1,6 @@
 "use server";
 
+import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { checkModuleAccess } from "@/lib/auth";
 import type { EstadoOportunidad } from "@/lib/supabase/database.types";
@@ -11,69 +12,136 @@ export type OportunidadActionResult = {
   error?: string;
 };
 
-export async function createOportunidadAction(input: {
-  codigoVacante: string;
+const VALID_ESTADOS = new Set<EstadoOportunidad>([
+  "borrador",
+  "abierta",
+  "cerrada",
+]);
+
+function generateCodigoVacante(): string {
+  return `VAC-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+}
+
+export interface GuardarOportunidadInput {
+  id?: string | null;
   titulo: string;
   puestoObjetivo: string;
-  areaSede: string;
+  rutaId?: string | null;
+  cupos: number;
+  area: string;
+  agenciaSede: string;
+  ubicacionCobertura?: string;
   fechaInicio: string;
   fechaFin: string;
-  cupos: number;
-}): Promise<OportunidadActionResult> {
+  estado: EstadoOportunidad;
+  responsableConvocatoria?: string;
+  descripcionGeneral: string;
+  objetivoProposito: string;
+  funcionesPrincipales: string;
+  perfilExperiencia: string;
+  jornadaTurno?: string;
+  beneficiosDesarrollo?: string;
+}
+
+export async function guardarOportunidadAction(
+  input: GuardarOportunidadInput,
+): Promise<OportunidadActionResult> {
   try {
     const access = await checkModuleAccess(["admin", "desarrollador"]);
     if (!access.allowed) {
       return {
         ok: false,
-        error: "No tienes permisos para crear oportunidades internas.",
+        error: "No tienes permisos para gestionar oportunidades internas.",
       };
     }
 
-    const codigo = input.codigoVacante.trim().toUpperCase();
     const titulo = input.titulo.trim();
     const puestoObjetivo = input.puestoObjetivo.trim();
-    const areaSede = input.areaSede.trim() || "Nacional";
+    const area = input.area.trim();
+    const agenciaSede = input.agenciaSede.trim();
+    const areaSede = [area, agenciaSede].filter(Boolean).join(" / ") || "Nacional";
     const fechaInicio = input.fechaInicio.trim();
     const fechaFin = input.fechaFin.trim();
-    const cupos = Math.max(1, Math.round(input.cupos || 1));
+    const cupos = Math.max(1, Math.round(Number(input.cupos) || 1));
+    const estado = VALID_ESTADOS.has(input.estado) ? input.estado : "borrador";
+    const rutaId = input.rutaId?.trim() || null;
 
-    if (!codigo || !titulo || !puestoObjetivo || !fechaInicio || !fechaFin) {
+    const descripcionGeneral = input.descripcionGeneral.trim();
+    const objetivoProposito = input.objetivoProposito.trim();
+    const funcionesPrincipales = input.funcionesPrincipales.trim();
+    const perfilExperiencia = input.perfilExperiencia.trim();
+
+    if (!titulo || !puestoObjetivo || !fechaInicio || !fechaFin) {
       return {
         ok: false,
-        error: "Completa código, título, puesto objetivo y fechas de vigencia.",
+        error:
+          "Completa título, puesto objetivo, fecha de apertura y fecha de cierre.",
       };
     }
 
     if (fechaFin < fechaInicio) {
       return {
         ok: false,
-        error: "La fecha de fin no puede ser menor a la fecha de inicio.",
+        error: "La fecha de cierre no puede ser anterior a la fecha de apertura.",
       };
     }
 
-    const supabase = await createClient();
+    if (
+      !descripcionGeneral ||
+      !objetivoProposito ||
+      !funcionesPrincipales ||
+      !perfilExperiencia
+    ) {
+      return {
+        ok: false,
+        error:
+          "Completa todos los campos obligatorios de la Ficha pública para el colaborador.",
+      };
+    }
 
-    // Busca si existe al menos una ruta activa cuyo puesto_destino coincida (vínculo referencial)
-    const { data: rutasActivas } = await supabase
-      .from("rutas_carrera")
-      .select("id, puesto_destino")
-      .eq("activa", true);
-
-    const objetivoNorm = puestoObjetivo.toUpperCase();
-    const firstRuta = (rutasActivas ?? []).find(
-      (r) => String(r.puesto_destino ?? "").trim().toUpperCase() === objetivoNorm,
-    );
-
-    const { error } = await supabase.from("oportunidades_internas").insert({
-      codigo_vacante: codigo,
+    const payload = {
       titulo,
       puesto_objetivo: puestoObjetivo,
+      ruta_id: rutaId,
+      cupos,
       area_sede: areaSede,
+      ubicacion_cobertura: input.ubicacionCobertura?.trim() || null,
+      responsable_convocatoria: input.responsableConvocatoria?.trim() || null,
       fecha_inicio: fechaInicio,
       fecha_fin: fechaFin,
-      cupos,
-      estado: "abierta",
-      ruta_id: firstRuta?.id ?? null,
+      estado,
+      descripcion_general: descripcionGeneral,
+      objetivo_proposito: objetivoProposito,
+      funciones_principales: funcionesPrincipales,
+      perfil_experiencia: perfilExperiencia,
+      jornada_turno: input.jornadaTurno?.trim() || null,
+      beneficios_desarrollo: input.beneficiosDesarrollo?.trim() || null,
+    };
+
+    const supabase = await createClient();
+
+    if (input.id) {
+      const { error } = await supabase
+        .from("oportunidades_internas")
+        .update(payload)
+        .eq("id", input.id);
+
+      if (error) {
+        return { ok: false, error: error.message };
+      }
+
+      revalidatePath("/oportunidades");
+      revalidatePath("/postulaciones");
+      return {
+        ok: true,
+        message: `Oportunidad "${titulo}" actualizada correctamente.`,
+      };
+    }
+
+    const codigoVacante = generateCodigoVacante();
+    const { error } = await supabase.from("oportunidades_internas").insert({
+      codigo_vacante: codigoVacante,
+      ...payload,
     });
 
     if (error) {
@@ -81,9 +149,10 @@ export async function createOportunidadAction(input: {
     }
 
     revalidatePath("/oportunidades");
+    revalidatePath("/postulaciones");
     return {
       ok: true,
-      message: `Oportunidad "${titulo}" (${codigo}) publicada correctamente.`,
+      message: `Oportunidad "${titulo}" (${codigoVacante}) creada correctamente.`,
     };
   } catch (err) {
     return {
@@ -91,7 +160,7 @@ export async function createOportunidadAction(input: {
       error:
         err instanceof Error
           ? err.message
-          : "No se pudo registrar la oportunidad.",
+          : "No se pudo guardar la oportunidad.",
     };
   }
 }
@@ -106,6 +175,10 @@ export async function toggleOportunidadEstadoAction(
       return { ok: false, error: "Acceso denegado." };
     }
 
+    if (!VALID_ESTADOS.has(nextEstado)) {
+      return { ok: false, error: "Estado no válido." };
+    }
+
     const supabase = await createClient();
     const { error } = await supabase
       .from("oportunidades_internas")
@@ -117,12 +190,10 @@ export async function toggleOportunidadEstadoAction(
     }
 
     revalidatePath("/oportunidades");
+    revalidatePath("/postulaciones");
     return {
       ok: true,
-      message:
-        nextEstado === "abierta"
-          ? "Convocatoria reabierta."
-          : "Convocatoria cerrada.",
+      message: `Estado actualizado a ${nextEstado.toUpperCase()}.`,
     };
   } catch (err) {
     return {

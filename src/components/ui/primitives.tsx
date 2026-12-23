@@ -222,13 +222,17 @@ const OPORTUNIDAD_META: Record<
   EstadoOportunidad,
   { label: string; className: string }
 > = {
+  borrador: {
+    label: "Borrador",
+    className: "bg-slate-100 text-[#3F3F3F] ring-slate-200",
+  },
   abierta: {
     label: "Abierta",
-    className: "bg-emerald-50/80 text-emerald-800 ring-emerald-200",
+    className: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   },
   cerrada: {
     label: "Cerrada",
-    className: "bg-slate-100 text-[#3F3F3F] ring-slate-200",
+    className: "bg-[#E81C23]/15 text-[#E81C23] ring-[#E81C23]/30",
   },
 };
 

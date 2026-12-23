@@ -4,8 +4,19 @@ import { PostulacionesShell } from "@/components/postulaciones/PostulacionesShel
 import { checkModuleAccess } from "@/lib/auth";
 import { getPostulacionesWorkspaceData } from "@/lib/supabase/queries";
 
-async function PostulacionesData() {
-  const access = await checkModuleAccess(["admin", "desarrollador"]);
+type SearchParamsInput = Promise<
+  Record<string, string | string[] | undefined>
+>;
+
+async function PostulacionesData({
+  searchParams,
+}: {
+  searchParams: SearchParamsInput;
+}) {
+  const [access, sp] = await Promise.all([
+    checkModuleAccess(["admin", "desarrollador"]),
+    searchParams,
+  ]);
   if (!access.allowed || !access.rol) {
     return (
       <RoleRestrictedNotice
@@ -15,6 +26,11 @@ async function PostulacionesData() {
     );
   }
 
+  const rawConv = sp.convocatoria;
+  const initialConvocatoriaCodigo = Array.isArray(rawConv)
+    ? (rawConv[0] ?? "")
+    : (rawConv ?? "");
+
   const data = await getPostulacionesWorkspaceData();
 
   return (
@@ -22,18 +38,23 @@ async function PostulacionesData() {
       data={data}
       rol={access.rol}
       referenceNowMs={data.referenceNowMs}
+      initialConvocatoriaCodigo={initialConvocatoriaCodigo}
     />
   );
 }
 
-export default function PostulacionesPage() {
+export default function PostulacionesPage({
+  searchParams,
+}: {
+  searchParams: SearchParamsInput;
+}) {
   return (
     <Suspense
       fallback={
         <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white" />
       }
     >
-      <PostulacionesData />
+      <PostulacionesData searchParams={searchParams} />
     </Suspense>
   );
 }

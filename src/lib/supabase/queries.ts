@@ -412,6 +412,14 @@ export async function getOportunidadesConRutas(): Promise<OportunidadConRuta[]> 
           titulo,
           puesto_objetivo,
           area_sede,
+          ubicacion_cobertura,
+          responsable_convocatoria,
+          descripcion_general,
+          objetivo_proposito,
+          funciones_principales,
+          perfil_experiencia,
+          jornada_turno,
+          beneficios_desarrollo,
           fecha_inicio,
           fecha_fin,
           cupos,
@@ -439,8 +447,10 @@ export async function getOportunidadesConRutas(): Promise<OportunidadConRuta[]> 
 
     const counts = new Map<string, number>();
     for (const row of postRes.data ?? []) {
-      const id = row.oportunidad_id as string;
-      counts.set(id, (counts.get(id) ?? 0) + 1);
+      const id = row.oportunidad_id as string | null;
+      if (id) {
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
     }
 
     return (opRes.data as unknown as OportunidadConRuta[]).map((op) => ({

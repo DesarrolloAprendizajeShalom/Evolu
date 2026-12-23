@@ -23,6 +23,7 @@ export function TabSolicitudesDA({
   postulaciones,
   oportunidades,
   portalRecepcionHabilitado,
+  initialConvocatoriaId = "",
   estadoFiltro,
   onEstadoFiltroChange,
   onRevisarSolicitud,
@@ -31,6 +32,7 @@ export function TabSolicitudesDA({
   postulaciones: PostulacionDetalle[];
   oportunidades: OportunidadInterna[];
   portalRecepcionHabilitado: boolean;
+  initialConvocatoriaId?: string;
   estadoFiltro: "" | EstadoPostulacion;
   onEstadoFiltroChange: (val: "" | EstadoPostulacion) => void;
   onRevisarSolicitud: (row: PostulacionDetalle) => void;
@@ -38,7 +40,9 @@ export function TabSolicitudesDA({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [convocatoriaFiltro, setConvocatoriaFiltro] = useState("");
+  const [convocatoriaFiltro, setConvocatoriaFiltro] = useState(
+    initialConvocatoriaId,
+  );
   const [search, setSearch] = useState("");
 
   const metrics = useMemo(() => {

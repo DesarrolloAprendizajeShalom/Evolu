@@ -994,3 +994,12 @@ CREATE POLICY "rutas_select_by_role"
 -- Agrega a public.postulaciones: codigo_expediente, etapa_actual, estado_expediente,
 -- es_historico_sin_convocatoria, avance_pct, prioridad, updated_at y semilla
 -- portal_colaborador_recepcion en public.configuracion_modelo.
+
+-- =============================================================================
+-- 9. EVOLUCIÓN v6: MÓDULO OPORTUNIDADES INTERNAS Y FICHA PÚBLICA
+-- =============================================================================
+-- Ver migración completa en supabase/migrations/oportunidades_extend.sql
+-- Agrega a public.oportunidades_internas: ubicacion_cobertura,
+-- responsable_convocatoria, descripcion_general, objetivo_proposito,
+-- funciones_principales, perfil_experiencia, jornada_turno, beneficios_desarrollo
+-- y amplía estado a ('borrador', 'abierta', 'cerrada') con default 'borrador'.

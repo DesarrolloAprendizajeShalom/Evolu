@@ -4,7 +4,7 @@ export type RolUsuario =
   | "evaluador"
   | "postulante";
 
-export type EstadoOportunidad = "abierta" | "cerrada";
+export type EstadoOportunidad = "borrador" | "abierta" | "cerrada";
 
 export type EstadoPostulacion =
   | "pendiente_validacion"
@@ -208,6 +208,14 @@ export interface OportunidadInterna {
   titulo: string;
   puesto_objetivo: string;
   area_sede: string;
+  ubicacion_cobertura: string | null;
+  responsable_convocatoria: string | null;
+  descripcion_general: string | null;
+  objetivo_proposito: string | null;
+  funciones_principales: string | null;
+  perfil_experiencia: string | null;
+  jornada_turno: string | null;
+  beneficios_desarrollo: string | null;
   fecha_inicio: string;
   fecha_fin: string;
   cupos: number;

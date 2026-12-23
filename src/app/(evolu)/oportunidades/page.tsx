@@ -2,6 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import { BriefcaseIcon } from "@/components/icons";
+import { OportunidadesShell } from "@/components/oportunidades/OportunidadesShell";
+import { formatDateDDMMYYYY } from "@/components/oportunidades/helpers";
 import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
 import { getCurrentSystemProfile } from "@/lib/auth";
 import {
@@ -9,7 +11,6 @@ import {
   getOportunidadesConRutas,
   getOportunidadesParaColaborador,
 } from "@/lib/supabase/queries";
-import { OportunidadesAdminClient } from "./oportunidades-admin-client";
 
 async function OportunidadesContent() {
   const profile = await getCurrentSystemProfile();
@@ -118,83 +119,158 @@ async function OportunidadesContent() {
                   rutaAplicada,
                   elegibleCriterios,
                   motivosObservacion,
-                }) => (
-                  <article
-                    key={op.id}
-                    className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-2xs"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-semibold text-[#232D5C]">
-                          {op.codigo_vacante}
-                        </span>
-                        <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
-                            elegibleCriterios
-                              ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
-                              : "bg-amber-50 text-amber-800 ring-amber-200"
-                          }`}
-                        >
-                          {elegibleCriterios
-                            ? "Cumples requisitos base"
-                            : "Con observaciones de requisitos"}
-                        </span>
+                }) => {
+                  const hasFicha = Boolean(
+                    op.descripcion_general ||
+                      op.objetivo_proposito ||
+                      op.funciones_principales ||
+                      op.perfil_experiencia,
+                  );
+
+                  return (
+                    <article
+                      key={op.id}
+                      className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-2xs"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-semibold text-[#232D5C]">
+                            {op.codigo_vacante}
+                          </span>
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
+                              elegibleCriterios
+                                ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                                : "bg-amber-50 text-amber-800 ring-amber-200"
+                            }`}
+                          >
+                            {elegibleCriterios
+                              ? "Cumples requisitos base"
+                              : "Con observaciones de requisitos"}
+                          </span>
+                        </div>
+
+                        <h3 className="mt-2 text-base font-bold text-[#232D5C]">
+                          {op.titulo}
+                        </h3>
+                        <p className="mt-0.5 text-sm font-medium text-[#3F3F3F]">
+                          Puesto objetivo: {op.puesto_objetivo}
+                        </p>
+
+                        {op.descripcion_general ? (
+                          <p className="mt-2 text-xs leading-5 text-[#3F3F3F]/80">
+                            {op.descripcion_general}
+                          </p>
+                        ) : null}
+
+                        <dl className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-xs">
+                          <div>
+                            <dt className="text-slate-500">Área / Sede</dt>
+                            <dd className="font-medium text-[#3F3F3F]">
+                              {op.area_sede}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500">Vigencia</dt>
+                            <dd className="font-medium text-[#3F3F3F]">
+                              {formatDateDDMMYYYY(op.fecha_inicio)} —{" "}
+                              {formatDateDDMMYYYY(op.fecha_fin)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500">Cupos</dt>
+                            <dd className="font-medium text-[#3F3F3F]">
+                              {op.cupos} vacante(s)
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500">Requisitos ruta</dt>
+                            <dd className="font-medium text-[#3F3F3F]">
+                              ≥ {rutaAplicada.antiguedad_min_meses}m ·{" "}
+                              {rutaAplicada.edad_min}–{rutaAplicada.edad_max}{" "}
+                              años
+                            </dd>
+                          </div>
+                        </dl>
+
+                        {hasFicha ? (
+                          <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs">
+                            <summary className="cursor-pointer font-semibold text-[#232D5C]">
+                              Ver ficha completa del puesto
+                            </summary>
+                            <div className="mt-2.5 space-y-2 leading-5 text-[#3F3F3F]/85">
+                              {op.objetivo_proposito ? (
+                                <div>
+                                  <p className="font-semibold text-[#232D5C]">
+                                    Objetivo / propósito
+                                  </p>
+                                  <p>{op.objetivo_proposito}</p>
+                                </div>
+                              ) : null}
+                              {op.funciones_principales ? (
+                                <div>
+                                  <p className="font-semibold text-[#232D5C]">
+                                    Funciones principales
+                                  </p>
+                                  <ul className="list-disc pl-4">
+                                    {op.funciones_principales
+                                      .split(/\r?\n/)
+                                      .map((l) => l.trim())
+                                      .filter(Boolean)
+                                      .map((linea, idx) => (
+                                        <li key={idx}>{linea}</li>
+                                      ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                              {op.perfil_experiencia ? (
+                                <div>
+                                  <p className="font-semibold text-[#232D5C]">
+                                    Perfil y experiencia
+                                  </p>
+                                  <p>{op.perfil_experiencia}</p>
+                                </div>
+                              ) : null}
+                              {op.jornada_turno ? (
+                                <p>
+                                  <strong className="text-[#232D5C]">
+                                    Jornada / turno:
+                                  </strong>{" "}
+                                  {op.jornada_turno}
+                                </p>
+                              ) : null}
+                              {op.beneficios_desarrollo ? (
+                                <div>
+                                  <p className="font-semibold text-[#232D5C]">
+                                    Beneficios y desarrollo
+                                  </p>
+                                  <p>{op.beneficios_desarrollo}</p>
+                                </div>
+                              ) : null}
+                            </div>
+                          </details>
+                        ) : null}
+
+                        {motivosObservacion.length > 0 ? (
+                          <ul className="mt-3 space-y-1 text-xs text-amber-800">
+                            {motivosObservacion.map((m) => (
+                              <li key={m}>• {m}</li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </div>
 
-                      <h3 className="mt-2 text-base font-bold text-[#232D5C]">
-                        {op.titulo}
-                      </h3>
-                      <p className="mt-0.5 text-sm font-medium text-[#3F3F3F]">
-                        Puesto objetivo: {op.puesto_objetivo}
-                      </p>
-
-                      <dl className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-xs">
-                        <div>
-                          <dt className="text-slate-500">Área / Sede</dt>
-                          <dd className="font-medium text-[#3F3F3F]">
-                            {op.area_sede}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-slate-500">Vigencia</dt>
-                          <dd className="font-medium text-[#3F3F3F]">
-                            {op.fecha_inicio} → {op.fecha_fin}
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-slate-500">Cupos</dt>
-                          <dd className="font-medium text-[#3F3F3F]">
-                            {op.cupos} vacante(s)
-                          </dd>
-                        </div>
-                        <div>
-                          <dt className="text-slate-500">Requisitos ruta</dt>
-                          <dd className="font-medium text-[#3F3F3F]">
-                            ≥ {rutaAplicada.antiguedad_min_meses}m ·{" "}
-                            {rutaAplicada.edad_min}–{rutaAplicada.edad_max} años
-                          </dd>
-                        </div>
-                      </dl>
-
-                      {motivosObservacion.length > 0 ? (
-                        <ul className="mt-3 space-y-1 text-xs text-amber-800">
-                          {motivosObservacion.map((m) => (
-                            <li key={m}>• {m}</li>
-                          ))}
-                        </ul>
-                      ) : null}
-                    </div>
-
-                    <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                      <span className="text-xs text-slate-500">
-                        Flujo de envío en desarrollo
-                      </span>
-                      <span className="inline-flex rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-[#3F3F3F]">
-                        Próximamente
-                      </span>
-                    </div>
-                  </article>
-                ),
+                      <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                        <span className="text-xs text-slate-500">
+                          Flujo de envío en desarrollo
+                        </span>
+                        <span className="inline-flex rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-[#3F3F3F]">
+                          Próximamente
+                        </span>
+                      </div>
+                    </article>
+                  );
+                },
               )}
             </div>
           </>
@@ -203,7 +279,7 @@ async function OportunidadesContent() {
     );
   }
 
-  const [oportunidades, { catalogo, rutas }] = await Promise.all([
+  const [oportunidades, { rutas }] = await Promise.all([
     getOportunidadesConRutas(),
     getCatalogoPosicionesYRutas(),
   ]);
@@ -215,10 +291,9 @@ async function OportunidadesContent() {
     .slice(0, 10);
 
   return (
-    <OportunidadesAdminClient
+    <OportunidadesShell
       oportunidades={oportunidades}
       rutas={rutas}
-      catalogo={catalogo}
       defaultFechaInicio={defaultFechaInicio}
       defaultFechaFin={defaultFechaFin}
     />

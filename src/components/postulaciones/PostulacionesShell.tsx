@@ -31,13 +31,23 @@ export function PostulacionesShell({
   data,
   rol,
   referenceNowMs,
+  initialConvocatoriaCodigo = "",
 }: {
   data: PostulacionesWorkspaceData;
   rol: RolUsuario;
   referenceNowMs: number;
+  initialConvocatoriaCodigo?: string;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+
+  const initialConvocatoriaId = initialConvocatoriaCodigo
+    ? (data.oportunidades.find(
+        (op) =>
+          op.codigo_vacante.trim().toUpperCase() ===
+          initialConvocatoriaCodigo.trim().toUpperCase(),
+      )?.id ?? "")
+    : "";
 
   const [activeTab, setActiveTab] = useState<TabId>("solicitudes");
   const [estadoSolicitudesFiltro, setEstadoSolicitudesFiltro] = useState<
@@ -174,6 +184,7 @@ export function PostulacionesShell({
           postulaciones={data.postulaciones}
           oportunidades={data.oportunidades}
           portalRecepcionHabilitado={data.portalRecepcionHabilitado}
+          initialConvocatoriaId={initialConvocatoriaId}
           estadoFiltro={estadoSolicitudesFiltro}
           onEstadoFiltroChange={setEstadoSolicitudesFiltro}
           onRevisarSolicitud={(row) => setSolicitudModal(row)}

@@ -34,7 +34,8 @@ export function LoginForm({
 
       <p className="mb-6 text-sm text-[#3F3F3F]/80">
         Plataforma interna de Gestión del Talento y Movilidad Interna. Ingresa
-        con tu número de DNI o correo corporativo asignado.
+        con tu número de DNI o Carnet de Extranjería (conservando los 00
+        iniciales) o correo corporativo.
       </p>
 
       {errorMessage ? (
@@ -54,7 +55,7 @@ export function LoginForm({
             htmlFor="identifier"
             className="block text-sm font-medium text-[#3F3F3F]"
           >
-            DNI o correo corporativo
+            DNI / CE o correo corporativo
           </label>
           <input
             id="identifier"
@@ -62,7 +63,7 @@ export function LoginForm({
             type="text"
             autoComplete="username"
             required
-            placeholder="Ej. 70603266 o usuario@shalomcontrol.com"
+            placeholder="Ej. 70603266 o 001234567"
             className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#3F3F3F] outline-none transition focus:border-[#232D5C] focus:ring-2 focus:ring-[#232D5C]/15"
           />
         </div>
@@ -80,7 +81,7 @@ export function LoginForm({
             type="password"
             autoComplete="current-password"
             required
-            placeholder="Por defecto, tu número de DNI"
+            placeholder="Por defecto, tu DNI o CE (con ceros iniciales)"
             className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#3F3F3F] outline-none transition focus:border-[#232D5C] focus:ring-2 focus:ring-[#232D5C]/15"
           />
         </div>

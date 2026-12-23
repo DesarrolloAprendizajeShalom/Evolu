@@ -190,7 +190,11 @@ function SidebarContent({
       <div className="mt-auto border-t border-white/10 px-4 py-3">
         <div
           className="flex items-center justify-between gap-2"
-          title={context.userEmail}
+          title={
+            context.agenciaSede
+              ? `${context.userEmail} · Agencia: ${context.agenciaSede}`
+              : context.userEmail
+          }
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-white/90">

@@ -36,7 +36,7 @@ export default function UsuariosPage() {
       <PageHeader
         eyebrow="Administración de Desarrollo"
         title="Usuarios y Accesos"
-        description="Crea usuarios con su número de DNI como identificador y clave inicial, asigna roles y controla accesos."
+        description="Gestiona los 4 perfiles (admin, desarrollador, evaluador por agencia y postulante) usando el DNI como usuario y clave inicial."
       />
 
       <Suspense

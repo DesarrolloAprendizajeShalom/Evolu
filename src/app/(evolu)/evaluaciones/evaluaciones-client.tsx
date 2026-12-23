@@ -30,6 +30,16 @@ const FINALIDAD_LABELS: Record<EvaluacionInstrumento["finalidad"], string> = {
   destino: "Puesto destino",
 };
 
+const RESPONSABLE_LABELS: Record<
+  EvaluacionInstrumento["responsable_rol"],
+  string
+> = {
+  postulante: "Postulante",
+  evaluador: "Encargado de Agencia",
+  desarrollador: "Equipo D&A",
+  sistema: "Sistema",
+};
+
 export function EvaluacionesClient({
   instrumentos,
   asignaciones,
@@ -162,14 +172,16 @@ export function EvaluacionesClient({
                 <th className="px-5 py-3.5">Código</th>
                 <th className="px-4 py-3.5">Nombre del instrumento</th>
                 <th className="px-4 py-3.5">Tipo</th>
+                <th className="px-4 py-3.5">Responsable</th>
                 <th className="px-4 py-3.5">Finalidad</th>
+                <th className="px-4 py-3.5">Límite</th>
                 <th className="px-4 py-3.5">Estado</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {instrumentos.length === 0 ? (
                 <EmptyTableRow
-                  colSpan={5}
+                  colSpan={7}
                   title="Banco de evaluaciones sin instrumentos cargados"
                   description="Ejecuta supabase/schema.sql en Supabase para poblar automáticamente los 6 instrumentos base (EVA-001 a EVA-006)."
                 />
@@ -188,8 +200,18 @@ export function EvaluacionesClient({
                     <td className="px-4 py-3.5 text-slate-700">
                       {TIPO_LABELS[inst.tipo]}
                     </td>
+                    <td className="px-4 py-3.5">
+                      <span className="inline-flex rounded-md bg-[#232D5C]/8 px-2 py-0.5 text-xs font-medium text-[#232D5C]">
+                        {RESPONSABLE_LABELS[inst.responsable_rol]}
+                      </span>
+                    </td>
                     <td className="px-4 py-3.5 text-slate-700">
                       {FINALIDAD_LABELS[inst.finalidad]}
+                    </td>
+                    <td className="px-4 py-3.5 text-xs font-medium text-slate-600">
+                      {inst.duracion_minutos
+                        ? `${inst.duracion_minutos} min`
+                        : "Sin límite"}
                     </td>
                     <td className="px-4 py-3.5">
                       <span

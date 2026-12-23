@@ -16,7 +16,12 @@ export type UsuarioActionResult = {
   error?: string;
 };
 
-const VALID_ROLES = new Set<RolUsuario>(["admin", "evaluador", "colaborador"]);
+const VALID_ROLES = new Set<RolUsuario>([
+  "admin",
+  "desarrollador",
+  "evaluador",
+  "postulante",
+]);
 
 async function assertAdminSession() {
   const supabase = await createClient();
@@ -53,20 +58,23 @@ async function createSingleUserInternal({
   dniInput,
   nombreInput,
   rolInput,
+  agenciaInput,
   emailOpcional,
 }: {
   dniInput: string;
   nombreInput: string;
   rolInput: string;
+  agenciaInput?: string;
   emailOpcional?: string;
 }): Promise<{ dni: string; email: string; nombre: string }> {
   const dni = normalizeDni(dniInput);
   const nombre = nombreInput.trim();
   const rol = rolInput.trim() as RolUsuario;
+  const agenciaSede = agenciaInput?.trim() || null;
 
   if (!isValidDni(dni)) {
     throw new Error(
-      `El DNI "${dniInput}" no es válido. Debe tener exactamente 8 dígitos numéricos.`,
+      `El documento "${dniInput}" no es válido. Debe tener entre 6 y 20 caracteres alfanuméricos (DNI o CE conservando los ceros iniciales).`,
     );
   }
 
@@ -80,6 +88,12 @@ async function createSingleUserInternal({
     throw new Error(`El rol "${rolInput}" no es válido.`);
   }
 
+  if (rol === "evaluador" && !agenciaSede) {
+    throw new Error(
+      `El rol Evaluador (Encargado de Agencia) para DNI ${dni} requiere indicar su Agencia / Sede.`,
+    );
+  }
+
   const customEmail = emailOpcional?.trim().toLowerCase();
   if (customEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customEmail)) {
     throw new Error(`El correo "${customEmail}" no tiene un formato válido.`);
@@ -89,7 +103,6 @@ async function createSingleUserInternal({
   const initialPassword = dni;
   const adminClient = createAdminClient();
 
-  // Verificar duplicados en usuarios_sistema
   const { data: existingRows, error: lookupError } = await adminClient
     .from("usuarios_sistema")
     .select("id, dni, email")
@@ -97,7 +110,9 @@ async function createSingleUserInternal({
     .limit(1);
 
   if (lookupError) {
-    throw new Error(`Error al verificar usuarios existentes: ${lookupError.message}`);
+    throw new Error(
+      `Error al verificar usuarios existentes: ${lookupError.message}`,
+    );
   }
 
   if (existingRows && existingRows.length > 0) {
@@ -108,7 +123,6 @@ async function createSingleUserInternal({
     throw new Error(`Ya existe un usuario registrado con el correo ${email}.`);
   }
 
-  // Crear cuenta en Supabase Auth (confirmada de inmediato, clave = DNI)
   const { data: authCreated, error: authError } =
     await adminClient.auth.admin.createUser({
       email,
@@ -130,7 +144,6 @@ async function createSingleUserInternal({
     throw new Error(msg);
   }
 
-  // Registrar perfil en public.usuarios_sistema
   const { data: insertedUser, error: insertError } = await adminClient
     .from("usuarios_sistema")
     .insert({
@@ -139,13 +152,13 @@ async function createSingleUserInternal({
       email,
       nombre_completo: nombre,
       rol,
+      agencia_sede: agenciaSede,
       activo: true,
     })
     .select("id")
     .single();
 
   if (insertError || !insertedUser) {
-    // Rollback en Auth para no dejar cuentas huérfanas
     await adminClient.auth.admin.deleteUser(authCreated.user.id);
     throw new Error(
       `No se pudo registrar el usuario en el sistema: ${
@@ -154,7 +167,6 @@ async function createSingleUserInternal({
     );
   }
 
-  // Vincular automáticamente si el DNI ya figura en padron_colaboradores
   await adminClient
     .from("padron_colaboradores")
     .update({ usuario_id: insertedUser.id })
@@ -174,7 +186,8 @@ export async function createUserByDniAction(
     const created = await createSingleUserInternal({
       dniInput: String(formData.get("dni") ?? ""),
       nombreInput: String(formData.get("nombre_completo") ?? ""),
-      rolInput: String(formData.get("rol") ?? "colaborador"),
+      rolInput: String(formData.get("rol") ?? "postulante"),
+      agenciaInput: String(formData.get("agencia_sede") ?? ""),
       emailOpcional: String(formData.get("email_opcional") ?? ""),
     });
 
@@ -187,9 +200,7 @@ export async function createUserByDniAction(
     return {
       ok: false,
       error:
-        err instanceof Error
-          ? err.message
-          : "No se pudo crear el usuario.",
+        err instanceof Error ? err.message : "No se pudo crear el usuario.",
     };
   }
 }
@@ -202,7 +213,7 @@ export async function createUsersBatchAction(
     await assertAdminSession();
 
     const rawLines = String(formData.get("batch_lines") ?? "");
-    const defaultRol = String(formData.get("default_rol") ?? "colaborador");
+    const defaultRol = String(formData.get("default_rol") ?? "postulante");
     const lines = rawLines
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -227,13 +238,11 @@ export async function createUsersBatchAction(
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      // Permitir separadores: tabulación (copiado de Excel), punto y coma o coma
       const parts = line
         .split(/\t|;|,/)
         .map((p) => p.trim())
         .filter((p) => p.length > 0);
 
-      // Omitir posible cabecera (ej. "DNI, Nombre")
       if (i === 0 && parts[0]?.toLowerCase() === "dni") {
         continue;
       }
@@ -243,14 +252,22 @@ export async function createUsersBatchAction(
         continue;
       }
 
-      const [dniCol, nombreCol, rolCol] = parts;
-      const resolvedRol = rolCol ? rolCol.toLowerCase() : defaultRol;
+      const [dniCol, nombreCol, rolOrAgencia, maybeAgencia] = parts;
+      const maybeRole = rolOrAgencia?.toLowerCase();
+      const hasExplicitRole = Boolean(
+        maybeRole && VALID_ROLES.has(maybeRole as RolUsuario),
+      );
+      const resolvedRol = hasExplicitRole ? maybeRole! : defaultRol;
+      const resolvedAgencia = hasExplicitRole
+        ? (maybeAgencia ?? "")
+        : (rolOrAgencia ?? "");
 
       try {
         await createSingleUserInternal({
           dniInput: dniCol,
           nombreInput: nombreCol,
           rolInput: resolvedRol,
+          agenciaInput: resolvedAgencia,
         });
         createdCount++;
       } catch (lineErr) {
@@ -330,6 +347,42 @@ export async function updateUserRoleAction(
       ok: false,
       error:
         err instanceof Error ? err.message : "No se pudo actualizar el rol.",
+    };
+  }
+}
+
+export async function updateUserAgenciaAction(
+  targetId: string,
+  agenciaSede: string,
+): Promise<UsuarioActionResult> {
+  try {
+    await assertAdminSession();
+    const adminClient = createAdminClient();
+    const normalized = agenciaSede.trim() || null;
+
+    const { error } = await adminClient
+      .from("usuarios_sistema")
+      .update({ agencia_sede: normalized })
+      .eq("id", targetId);
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    revalidatePath("/usuarios");
+    return {
+      ok: true,
+      message: normalized
+        ? `Agencia actualizada a "${normalized}".`
+        : "Agencia desvinculada.",
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "No se pudo actualizar la agencia.",
     };
   }
 }
@@ -424,7 +477,7 @@ export async function resetPasswordToDniAction(
       return {
         ok: false,
         error:
-          "Este usuario no tiene un DNI de 8 dígitos asignado para restablecer la clave.",
+          "Este usuario no tiene un documento (DNI/CE) válido asignado para restablecer la clave.",
       };
     }
 

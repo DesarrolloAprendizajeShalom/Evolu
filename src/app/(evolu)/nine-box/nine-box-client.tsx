@@ -284,6 +284,17 @@ export function NineBoxClient({
               </div>
             </dl>
 
+            {selected.ajustado_manual ? (
+              <div className="mt-4 rounded-xl border border-[#232D5C]/20 bg-[#232D5C]/5 p-3.5 text-xs">
+                <p className="font-semibold text-[#232D5C]">
+                  Calibración ajustada manualmente por Administrador
+                </p>
+                <p className="mt-1 text-[#3F3F3F]/85">
+                  {selected.justificacion_ajuste}
+                </p>
+              </div>
+            ) : null}
+
             <div className="mt-6 flex justify-end">
               <button
                 type="button"

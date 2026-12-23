@@ -6,7 +6,7 @@ import { getSupabaseEnv } from "./env";
  * Public routes accessible without an active session.
  * All other routes in EVOLU require authentication by default.
  */
-const PUBLIC_PREFIXES = ["/login", "/auth"];
+const PUBLIC_PREFIXES = ["/login", "/auth", "/api/sync/padron"];
 
 /**
  * Auth UI routes that authenticated users should be redirected away from.

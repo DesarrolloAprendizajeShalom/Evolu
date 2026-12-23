@@ -5,12 +5,17 @@ export default function RutasEvaluacionesPage() {
     <PlaceholderModule
       eyebrow="Administración de Desarrollo"
       title="Rutas y Evaluaciones"
-      description="Configuración de rutas de carrera (puesto origen → puesto destino) y su matriz de instrumentos EVA."
-      tables={["rutas_carrera", "evaluaciones_instrumentos", "oportunidades_internas"]}
+      description="Configuración de rutas de carrera (puesto origen → puesto destino), criterios mínimos y parámetros del modelo EVA."
+      tables={[
+        "rutas_carrera",
+        "evaluaciones_instrumentos",
+        "configuracion_modelo",
+        "oportunidades_internas",
+      ]}
       capabilities={[
-        "Alta, edición y activación de rutas puesto_origen → puesto_destino",
-        "Reglas de elegibilidad automática para postulaciones internas",
-        "Asociación de instrumentos EVA-001 a EVA-006 por finalidad actual/destino",
+        "Rutas puesto_origen → puesto_destino con antigüedad mínima y rango de edad",
+        "Pesos parametrizables de EVA-001 a EVA-006 en configuracion_modelo",
+        "Cortes Bajo/Medio/Alto del Nine Box y umbrales de Readiness/Brecha",
         "Validación de convocatorias abiertas frente a rutas activas",
       ]}
     />

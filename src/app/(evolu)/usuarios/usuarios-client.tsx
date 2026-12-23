@@ -13,20 +13,23 @@ import {
   createUsersBatchAction,
   resetPasswordToDniAction,
   toggleUserActiveAction,
+  updateUserAgenciaAction,
   updateUserRoleAction,
   type UsuarioActionResult,
 } from "./actions";
 
 const ROLE_LABELS: Record<RolUsuario, string> = {
   admin: "Administrador",
-  evaluador: "Evaluador",
-  colaborador: "Colaborador (Counter)",
+  desarrollador: "Equipo D&A",
+  evaluador: "Encargado de Agencia",
+  postulante: "Postulante (Counter)",
 };
 
 const ROLE_BADGES: Record<RolUsuario, string> = {
   admin: "bg-[#232D5C]/12 text-[#232D5C] ring-[#232D5C]/25",
+  desarrollador: "bg-emerald-50/80 text-emerald-800 ring-emerald-200",
   evaluador: "bg-amber-50/80 text-amber-800 ring-amber-200",
-  colaborador: "bg-slate-100 text-[#3F3F3F] ring-slate-200",
+  postulante: "bg-slate-100 text-[#3F3F3F] ring-slate-200",
 };
 
 const INITIAL_RESULT: UsuarioActionResult = { ok: false };
@@ -48,12 +51,13 @@ export function UsuariosClient({
   const [modalTab, setModalTab] = useState<"single" | "batch">("single");
   const [dniInput, setDniInput] = useState("");
   const [nombreInput, setNombreInput] = useState("");
-  const [rolInput, setRolInput] = useState<RolUsuario>("colaborador");
+  const [rolInput, setRolInput] = useState<RolUsuario>("postulante");
+  const [agenciaInput, setAgenciaInput] = useState("");
   const [showCustomEmail, setShowCustomEmail] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [batchLines, setBatchLines] = useState("");
   const [batchDefaultRol, setBatchDefaultRol] =
-    useState<RolUsuario>("colaborador");
+    useState<RolUsuario>("postulante");
 
   const [feedback, setFeedback] = useState<UsuarioActionResult | null>(null);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
@@ -66,6 +70,7 @@ export function UsuariosClient({
         setFeedback(res);
         setDniInput("");
         setNombreInput("");
+        setAgenciaInput("");
         setEmailInput("");
         setShowCustomEmail(false);
         setModalOpen(false);
@@ -92,12 +97,11 @@ export function UsuariosClient({
     const total = usuarios.length;
     const activos = usuarios.filter((u) => u.activo).length;
     const staff = usuarios.filter(
-      (u) => u.rol === "admin" || u.rol === "evaluador",
+      (u) => u.rol === "admin" || u.rol === "desarrollador",
     ).length;
-    const colaboradores = usuarios.filter(
-      (u) => u.rol === "colaborador",
-    ).length;
-    return { total, activos, staff, colaboradores };
+    const evaluadores = usuarios.filter((u) => u.rol === "evaluador").length;
+    const postulantes = usuarios.filter((u) => u.rol === "postulante").length;
+    return { total, activos, staff, evaluadores, postulantes };
   }, [usuarios]);
 
   const filtered = useMemo(() => {
@@ -106,7 +110,14 @@ export function UsuariosClient({
       const dni = u.dni?.toLowerCase() ?? "";
       const nombre = u.nombre_completo.toLowerCase();
       const email = u.email.toLowerCase();
-      if (q && !dni.includes(q) && !nombre.includes(q) && !email.includes(q)) {
+      const agencia = u.agencia_sede?.toLowerCase() ?? "";
+      if (
+        q &&
+        !dni.includes(q) &&
+        !nombre.includes(q) &&
+        !email.includes(q) &&
+        !agencia.includes(q)
+      ) {
         return false;
       }
       if (rolFiltro && u.rol !== rolFiltro) return false;
@@ -128,6 +139,20 @@ export function UsuariosClient({
     setBusyRowId(userId);
     startRowTransition(async () => {
       const res = await updateUserRoleAction(userId, newRole);
+      setFeedback(res);
+      setBusyRowId(null);
+    });
+  };
+
+  const handleAgenciaEdit = (user: UsuarioSistemaDetalle) => {
+    const next = window.prompt(
+      `Agencia / Sede para ${user.nombre_completo}:`,
+      user.agencia_sede ?? "",
+    );
+    if (next === null) return;
+    setBusyRowId(user.id);
+    startRowTransition(async () => {
+      const res = await updateUserAgenciaAction(user.id, next);
       setFeedback(res);
       setBusyRowId(null);
     });
@@ -165,15 +190,13 @@ export function UsuariosClient({
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 border-l-4 border-l-[#232D5C] bg-white p-4 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
         <div className="text-xs leading-5 text-[#3F3F3F]/85">
           <p className="font-semibold text-[#232D5C]">
-            Acceso simplificado por DNI
+            4 perfiles y acceso simplificado por DNI
           </p>
           <p>
-            Cada cuenta se crea con su <strong>número de DNI</strong> como
-            usuario de ingreso y contraseña inicial (correo interno{" "}
-            <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">
-              &lt;DNI&gt;@shalomcontrol.com
-            </code>
-            ).
+            Roles: <strong>admin</strong>, <strong>desarrollador</strong> (D&amp;A),{" "}
+            <strong>evaluador</strong> (Encargado por agencia) y{" "}
+            <strong>postulante</strong> (Counter). Usuario y clave inicial ={" "}
+            <strong>DNI</strong>.
           </p>
         </div>
 
@@ -227,13 +250,13 @@ export function UsuariosClient({
           tone="emerald"
         />
         <KpiCard
-          label="Admins / Evaluadores"
-          value={metrics.staff}
+          label="Admin / D&A · Encargados"
+          value={`${metrics.staff} · ${metrics.evaluadores}`}
           tone="indigo"
         />
         <KpiCard
-          label="Colaboradores (Counters)"
-          value={metrics.colaboradores}
+          label="Postulantes (Counters)"
+          value={metrics.postulantes}
           tone="slate"
         />
       </section>
@@ -247,7 +270,7 @@ export function UsuariosClient({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por DNI, nombre o correo..."
+              placeholder="Buscar por DNI, nombre, agencia o correo..."
               className="w-full rounded-lg border border-slate-200 bg-slate-50/50 py-2 pr-3 pl-9 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C] focus:bg-white"
             />
           </div>
@@ -261,8 +284,9 @@ export function UsuariosClient({
             >
               <option value="">Rol (Todos)</option>
               <option value="admin">Administrador</option>
-              <option value="evaluador">Evaluador</option>
-              <option value="colaborador">Colaborador (Counter)</option>
+              <option value="desarrollador">Equipo D&amp;A</option>
+              <option value="evaluador">Encargado de Agencia</option>
+              <option value="postulante">Postulante (Counter)</option>
             </select>
 
             <select
@@ -288,7 +312,7 @@ export function UsuariosClient({
               <tr>
                 <th className="px-5 py-3.5">Usuario / DNI</th>
                 <th className="px-4 py-3.5">Rol de acceso</th>
-                <th className="px-4 py-3.5">Padrón RR. HH.</th>
+                <th className="px-4 py-3.5">Agencia / Padrón RR. HH.</th>
                 <th className="px-4 py-3.5">Estado</th>
                 <th className="px-5 py-3.5 text-right">Acciones</th>
               </tr>
@@ -358,30 +382,51 @@ export function UsuariosClient({
                             }
                             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#3F3F3F] outline-none focus:border-[#232D5C] disabled:opacity-50"
                           >
-                            <option value="colaborador">
-                              Colaborador (Counter)
+                            <option value="postulante">
+                              Postulante (Counter)
                             </option>
-                            <option value="evaluador">Evaluador</option>
+                            <option value="evaluador">
+                              Encargado de Agencia
+                            </option>
+                            <option value="desarrollador">Equipo D&amp;A</option>
                             <option value="admin">Administrador</option>
                           </select>
                         )}
                       </td>
 
                       <td className="px-4 py-3.5">
-                        {padronItem ? (
-                          <div>
-                            <p className="text-xs font-medium text-[#3F3F3F]">
-                              {padronItem.puesto_actual}
-                            </p>
-                            <p className="text-[11px] text-slate-500">
+                        <div className="flex flex-col gap-0.5">
+                          {user.agencia_sede ? (
+                            <button
+                              type="button"
+                              disabled={rowBusy}
+                              onClick={() => handleAgenciaEdit(user)}
+                              className="w-fit text-left text-xs font-medium text-[#232D5C] hover:underline"
+                            >
+                              {user.agencia_sede}
+                            </button>
+                          ) : user.rol === "evaluador" ? (
+                            <button
+                              type="button"
+                              disabled={rowBusy}
+                              onClick={() => handleAgenciaEdit(user)}
+                              className="w-fit text-left text-xs font-semibold text-[#E81C23]/80 hover:underline"
+                            >
+                              + Asignar agencia (requerida)
+                            </button>
+                          ) : null}
+
+                          {padronItem ? (
+                            <span className="text-[11px] text-slate-500">
+                              {padronItem.puesto_actual} ·{" "}
                               {padronItem.agencia_sede}
-                            </p>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-slate-400">
-                            Sin ficha en padrón
-                          </span>
-                        )}
+                            </span>
+                          ) : !user.agencia_sede && user.rol !== "evaluador" ? (
+                            <span className="text-xs text-slate-400">
+                              Sin ficha en padrón
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
 
                       <td className="px-4 py-3.5">
@@ -511,21 +556,25 @@ export function UsuariosClient({
                     htmlFor="dni"
                     className="block text-sm font-medium text-[#3F3F3F]"
                   >
-                    Número de DNI (8 dígitos)
+                    Número de DNI o CE (con ceros iniciales)
                   </label>
                   <input
                     id="dni"
                     name="dni"
                     type="text"
-                    inputMode="numeric"
-                    maxLength={8}
+                    maxLength={20}
                     required
                     value={dniInput}
                     onChange={(e) =>
-                      setDniInput(e.target.value.replace(/\D/g, "").slice(0, 8))
+                      setDniInput(
+                        e.target.value
+                          .replace(/\s+/g, "")
+                          .toUpperCase()
+                          .slice(0, 20),
+                      )
                     }
-                    placeholder="Ej. 45123456"
-                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-mono text-[#3F3F3F] outline-none focus:border-[#232D5C] focus:ring-2 focus:ring-[#232D5C]/15"
+                    placeholder="Ej. 45123456 o 001234567"
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C] focus:ring-2 focus:ring-[#232D5C]/15"
                   />
                   <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-[#3F3F3F]/80">
                     {dniReady ? (
@@ -540,8 +589,8 @@ export function UsuariosClient({
                       </span>
                     ) : (
                       <span>
-                        Ingresa 8 dígitos. El DNI será tanto el usuario como la
-                        contraseña inicial.
+                        Ingresa 8 dígitos (DNI) o CE conservando los 00 al
+                        inicio. El documento será usuario y contraseña inicial.
                       </span>
                     )}
                   </div>
@@ -580,14 +629,51 @@ export function UsuariosClient({
                     onChange={(e) => setRolInput(e.target.value as RolUsuario)}
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
                   >
-                    <option value="colaborador">
-                      Colaborador (Counter postulante)
+                    <option value="postulante">
+                      Postulante (Counter en padrón ERP)
                     </option>
-                    <option value="evaluador">Evaluador de Talento</option>
+                    <option value="evaluador">
+                      Evaluador (Encargado de Agencia — EVA-003)
+                    </option>
+                    <option value="desarrollador">
+                      Equipo de Desarrollo (D&amp;A)
+                    </option>
                     <option value="admin">
-                      Administrador de Desarrollo
+                      Administrador de Desarrollo (acceso total)
                     </option>
                   </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="agencia_sede"
+                    className="block text-sm font-medium text-[#3F3F3F]"
+                  >
+                    Agencia / Sede{" "}
+                    {rolInput === "evaluador" ? (
+                      <span className="text-[#E81C23]/80">*</span>
+                    ) : (
+                      <span className="text-xs font-normal text-slate-400">
+                        (opcional)
+                      </span>
+                    )}
+                  </label>
+                  <input
+                    id="agencia_sede"
+                    name="agencia_sede"
+                    type="text"
+                    required={rolInput === "evaluador"}
+                    value={agenciaInput}
+                    onChange={(e) => setAgenciaInput(e.target.value)}
+                    placeholder="Ej. Agencia Los Olivos"
+                    className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
+                  />
+                  {rolInput === "evaluador" ? (
+                    <p className="mt-1 text-xs text-slate-500">
+                      Restringe al Encargado a ver y evaluar únicamente
+                      postulantes de esta agencia.
+                    </p>
+                  ) : null}
                 </div>
 
                 <div>
@@ -657,13 +743,14 @@ export function UsuariosClient({
                     }
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
                   >
-                    <option value="colaborador">
-                      Colaborador (Counter postulante)
+                    <option value="postulante">
+                      Postulante (Counter en padrón ERP)
                     </option>
-                    <option value="evaluador">Evaluador de Talento</option>
-                    <option value="admin">
-                      Administrador de Desarrollo
+                    <option value="evaluador">
+                      Evaluador (Encargado de Agencia)
                     </option>
+                    <option value="desarrollador">Equipo D&amp;A</option>
+                    <option value="admin">Administrador</option>
                   </select>
                 </div>
 
@@ -672,7 +759,7 @@ export function UsuariosClient({
                     htmlFor="batch_lines"
                     className="block text-sm font-medium text-[#3F3F3F]"
                   >
-                    Pega filas de DNI y Nombre completo (hasta 100 por lote)
+                    Pega filas de DNI, Nombre completo (hasta 100 por lote)
                   </label>
                   <textarea
                     id="batch_lines"
@@ -682,7 +769,7 @@ export function UsuariosClient({
                     value={batchLines}
                     onChange={(e) => setBatchLines(e.target.value)}
                     placeholder={
-                      "45123456, María Pérez Gómez\n46891234, Carlos Mendoza Quispe\n71234567, Lucía Torres Vega, evaluador"
+                      "45123456, María Pérez Gómez\n46891234, Carlos Mendoza Quispe, evaluador, Agencia Los Olivos"
                     }
                     className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white p-3 font-mono text-xs text-[#3F3F3F] outline-none focus:border-[#232D5C] focus:ring-2 focus:ring-[#232D5C]/15"
                   />

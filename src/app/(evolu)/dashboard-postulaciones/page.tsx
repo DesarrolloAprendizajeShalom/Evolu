@@ -226,7 +226,15 @@ export default function DashboardPostulacionesPage() {
       <PageHeader
         eyebrow="Administración de Desarrollo"
         title="Dashboard de Postulaciones"
-        description="Indicadores operativos, SLA de revisión, tendencia de 14 días y conversión por convocatoria."
+        description="Indicadores operativos, SLA de revisión, tendencia de 14 días, motivos estandarizados y conversión por convocatoria."
+        actions={
+          <a
+            href="/api/reportes/gerencial"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349]"
+          >
+            Exportar Reporte Gerencial
+          </a>
+        }
       />
 
       <Suspense

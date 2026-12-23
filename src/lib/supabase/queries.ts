@@ -1,26 +1,37 @@
 import { io } from "next/cache";
-import { createClient } from "./server";
-import type {
-  EvaluacionAsignacion,
-  EvaluacionInstrumento,
-  OportunidadConRuta,
-  PlanDesarrolloConColaborador,
-  PostulacionDetalle,
-  ResultadoTalentoConColaborador,
-  RolUsuario,
-  UsuarioSistemaDetalle,
+import {
+  MOTIVO_DESCARTE_LABELS,
+  type ConfiguracionModelo,
+  type EvaluacionAsignacion,
+  type EvaluacionInstrumento,
+  type MotivoDescarte,
+  type OportunidadConRuta,
+  type PadronColaborador,
+  type PadronColaboradorConCompensacion,
+  type PadronCompensacion,
+  type PlanDesarrolloConColaborador,
+  type PostulacionDetalle,
+  type ResultadoTalentoConColaborador,
+  type RolUsuario,
+  type StatusErp,
+  type SyncPadronLog,
+  type UsuarioSistemaDetalle,
 } from "./database.types";
+import { createClient } from "./server";
 
-const ROLE_LABELS: Record<RolUsuario, string> = {
+export const ROLE_LABELS: Record<RolUsuario, string> = {
   admin: "Administrador de Desarrollo",
-  evaluador: "Evaluador de Talento",
-  colaborador: "Colaborador",
+  desarrollador: "Equipo de Desarrollo (D&A)",
+  evaluador: "Encargado de Agencia",
+  postulante: "Postulante",
 };
 
 export interface SidebarContextData {
   userName: string;
   userEmail: string;
   roleLabel: string;
+  rol: RolUsuario | null;
+  agenciaSede: string | null;
   pendingPostulaciones: number;
   isAuthenticated: boolean;
 }
@@ -30,6 +41,8 @@ export async function getSidebarContext(): Promise<SidebarContextData> {
     userName: "Usuario EVOLU",
     userEmail: "Sesión pendiente",
     roleLabel: "Sin rol asignado",
+    rol: null,
+    agenciaSede: null,
     pendingPostulaciones: 0,
     isAuthenticated: false,
   };
@@ -44,6 +57,8 @@ export async function getSidebarContext(): Promise<SidebarContextData> {
     let userName = fallback.userName;
     let userEmail = fallback.userEmail;
     let roleLabel = fallback.roleLabel;
+    let rol: RolUsuario | null = null;
+    let agenciaSede: string | null = null;
     const isAuthenticated = Boolean(user);
 
     if (user) {
@@ -52,17 +67,23 @@ export async function getSidebarContext(): Promise<SidebarContextData> {
 
       const { data: sysUser } = await supabase
         .from("usuarios_sistema")
-        .select("nombre_completo, rol, activo")
+        .select("nombre_completo, rol, agencia_sede, activo")
         .eq("auth_user_id", user.id)
         .maybeSingle();
 
       if (sysUser?.nombre_completo) {
         userName = sysUser.nombre_completo;
       }
+      agenciaSede = (sysUser?.agencia_sede as string | null) ?? null;
+
       if (sysUser && !sysUser.activo) {
         roleLabel = "Cuenta inactiva";
       } else if (sysUser?.rol && sysUser.rol in ROLE_LABELS) {
-        roleLabel = ROLE_LABELS[sysUser.rol as RolUsuario];
+        rol = sysUser.rol as RolUsuario;
+        roleLabel =
+          rol === "evaluador" && agenciaSede
+            ? `Encargado · ${agenciaSede}`
+            : ROLE_LABELS[rol];
       }
     }
 
@@ -75,6 +96,8 @@ export async function getSidebarContext(): Promise<SidebarContextData> {
       userName,
       userEmail,
       roleLabel,
+      rol,
+      agenciaSede,
       pendingPostulaciones: count ?? 0,
       isAuthenticated,
     };
@@ -152,12 +175,15 @@ export async function getResultadosTalento(): Promise<
         `
         id,
         colaborador_id,
+        postulacion_id,
         puesto_objetivo,
         potencial_pct,
         desempeno_pct,
         cuadrante_nine_box,
         readiness,
         brecha,
+        ajustado_manual,
+        justificacion_ajuste,
         created_at,
         updated_at,
         colaborador:padron_colaboradores (
@@ -251,17 +277,28 @@ export async function getPostulacionesDetalle(): Promise<PostulacionDetalle[]> {
         codigo_solicitud,
         oportunidad_id,
         colaborador_id,
+        agencia_snapshot,
+        encargado_asignado_id,
+        cumple_criterios_auto,
+        detalle_validacion_auto,
+        respuestas_filtro,
         estado,
         motivo_descarte,
         observacion_da,
         created_at,
+        revisado_at,
         updated_at,
         colaborador:padron_colaboradores (
           id,
           dni,
           nombres_apellidos,
           agencia_sede,
-          puesto_actual
+          puesto_actual,
+          fecha_ingreso,
+          edad,
+          activo_erp,
+          tiene_memo_grave,
+          tiene_memo_leve_6m
         ),
         oportunidad:oportunidades_internas (
           id,
@@ -269,6 +306,12 @@ export async function getPostulacionesDetalle(): Promise<PostulacionDetalle[]> {
           titulo,
           puesto_objetivo,
           area_sede
+        ),
+        encargado:usuarios_sistema!encargado_asignado_id (
+          id,
+          nombre_completo,
+          email,
+          agencia_sede
         )
       `,
       )
@@ -300,12 +343,16 @@ export async function getOportunidadesConRutas(): Promise<OportunidadConRuta[]> 
           cupos,
           estado,
           ruta_id,
+          preguntas_filtro,
           created_at,
           updated_at,
           ruta:rutas_carrera (
             id,
             puesto_origen,
             puesto_destino,
+            antiguedad_min_meses,
+            edad_min,
+            edad_max,
             activa
           )
         `,
@@ -342,7 +389,7 @@ export interface DashboardPostulacionesData {
   evaluacionesVencidas: number;
   series: { key: string; label: string; count: number }[];
   maxDayCount: number;
-  motivos: { motivo: string; cantidad: number }[];
+  motivos: { codigo: string; motivo: string; cantidad: number }[];
   resultadosPorConvocatoria: {
     id: string;
     codigo: string;
@@ -352,6 +399,16 @@ export interface DashboardPostulacionesData {
     aprobadas: number;
     descartadas: number;
   }[];
+}
+
+function getLimaDateKey(date: Date): string {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Lima",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  return formatter.format(date);
 }
 
 export async function getDashboardPostulacionesData(): Promise<DashboardPostulacionesData> {
@@ -387,8 +444,9 @@ export async function getDashboardPostulacionesData(): Promise<DashboardPostulac
     gestionadas.length > 0
       ? Math.round(
           gestionadas.reduce((acc, p) => {
+            const endTimestamp = p.revisado_at ?? p.updated_at;
             const diff =
-              new Date(p.updated_at).getTime() -
+              new Date(endTimestamp).getTime() -
               new Date(p.created_at).getTime();
             return acc + Math.max(0, diff / (1000 * 60 * 60));
           }, 0) / gestionadas.length,
@@ -406,18 +464,15 @@ export async function getDashboardPostulacionesData(): Promise<DashboardPostulac
 
   const days: { key: string; label: string }[] = [];
   for (let i = 13; i >= 0; i--) {
-    const d = new Date(now);
-    d.setDate(now.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    const label = `${String(d.getDate()).padStart(2, "0")}/${String(
-      d.getMonth() + 1,
-    ).padStart(2, "0")}`;
-    days.push({ key, label });
+    const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+    const key = getLimaDateKey(d);
+    const [, mm, dd] = key.split("-");
+    days.push({ key, label: `${dd}/${mm}` });
   }
 
   const countsByDay = new Map<string, number>();
   for (const p of postulaciones) {
-    const key = p.created_at.slice(0, 10);
+    const key = getLimaDateKey(new Date(p.created_at));
     countsByDay.set(key, (countsByDay.get(key) ?? 0) + 1);
   }
 
@@ -430,12 +485,18 @@ export async function getDashboardPostulacionesData(): Promise<DashboardPostulac
   const motivoMap = new Map<string, number>();
   for (const p of postulaciones) {
     if (p.estado === "rechazada") {
-      const reason = p.motivo_descarte?.trim() || "Sin motivo especificado";
-      motivoMap.set(reason, (motivoMap.get(reason) ?? 0) + 1);
+      const code = p.motivo_descarte ?? "otro";
+      motivoMap.set(code, (motivoMap.get(code) ?? 0) + 1);
     }
   }
   const motivos = Array.from(motivoMap.entries())
-    .map(([motivo, cantidad]) => ({ motivo, cantidad }))
+    .map(([codigo, cantidad]) => ({
+      codigo,
+      motivo:
+        MOTIVO_DESCARTE_LABELS[codigo as MotivoDescarte] ??
+        "Sin motivo especificado",
+      cantidad,
+    }))
     .sort((a, b) => b.cantidad - a.cantidad);
 
   const resultadosPorConvocatoria = oportunidades.map((op) => {
@@ -481,16 +542,17 @@ export async function getUsuariosSistema(): Promise<UsuarioSistemaDetalle[]> {
         email,
         nombre_completo,
         rol,
+        agencia_sede,
         activo,
         created_at,
         updated_at,
-        padron:padron_colaboradores (
+        padron:padron_colaboradores!usuario_id (
           id,
           dni,
           agencia_sede,
           puesto_actual,
           area,
-          estado
+          activo_erp
         )
       `,
       )
@@ -503,3 +565,254 @@ export async function getUsuariosSistema(): Promise<UsuarioSistemaDetalle[]> {
   }
 }
 
+export async function getConfiguracionModelo(): Promise<ConfiguracionModelo[]> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("configuracion_modelo")
+      .select("*")
+      .order("clave", { ascending: true });
+
+    if (error || !data) return [];
+    return data as unknown as ConfiguracionModelo[];
+  } catch {
+    return [];
+  }
+}
+
+export interface PadronQueryParams {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  status?: string;
+  agencia?: string;
+  puesto?: string;
+  rol: RolUsuario | null;
+}
+
+export interface PadronPaginadoResult {
+  rows: PadronColaboradorConCompensacion[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  canViewSalary: boolean;
+  stats: {
+    total: number;
+    activos: number;
+    inactivos: number;
+    otros: number;
+  };
+  syncLogs: SyncPadronLog[];
+  ultimaSyncAt: string | null;
+}
+
+const VALID_STATUS_ERP = new Set<StatusErp>([
+  "active",
+  "inactive",
+  "no reportado",
+  "no inicio laboral",
+]);
+
+function sanitizePostgrestLike(value: string): string {
+  return value
+    .replace(/[%\\"']/g, "")
+    .replace(/[(),]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export async function getPadronPaginado(
+  params: PadronQueryParams,
+): Promise<PadronPaginadoResult> {
+  const allowedPageSizes = [25, 50, 100];
+  const pageSize = allowedPageSizes.includes(params.pageSize ?? 25)
+    ? (params.pageSize ?? 25)
+    : 25;
+  const page = Math.max(1, params.page ?? 1);
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+  const canViewSalary = params.rol === "admin";
+  const isStaff = params.rol === "admin" || params.rol === "desarrollador";
+
+  const emptyResult: PadronPaginadoResult = {
+    rows: [],
+    totalCount: 0,
+    page,
+    pageSize,
+    totalPages: 1,
+    canViewSalary,
+    stats: { total: 0, activos: 0, inactivos: 0, otros: 0 },
+    syncLogs: [],
+    ultimaSyncAt: null,
+  };
+
+  if (!params.rol || params.rol === "postulante") {
+    return emptyResult;
+  }
+
+  try {
+    await io();
+    const supabase = await createClient();
+
+    let listQuery = supabase
+      .from("padron_colaboradores")
+      .select(
+        `
+        id,
+        usuario_id,
+        dni,
+        nombres_apellidos,
+        primer_nombre,
+        segundo_nombre,
+        apellido_paterno,
+        apellido_materno,
+        fecha_nacimiento,
+        fecha_ingreso,
+        edad,
+        telefono,
+        puesto_actual,
+        departamento,
+        area,
+        agencia_sede,
+        genero,
+        fecha_relevo,
+        tipo_relevo,
+        status_erp,
+        encargado_id,
+        activo_erp,
+        tiene_memo_grave,
+        tiene_memo_leve_6m,
+        ultima_sync_at,
+        created_at,
+        updated_at
+      `,
+        { count: "exact" },
+      );
+
+    const safeQ = params.q ? sanitizePostgrestLike(params.q) : "";
+    if (safeQ) {
+      listQuery = listQuery.or(
+        `dni.ilike.%${safeQ}%,nombres_apellidos.ilike.%${safeQ}%,agencia_sede.ilike.%${safeQ}%,puesto_actual.ilike.%${safeQ}%`,
+      );
+    }
+
+    if (params.status && VALID_STATUS_ERP.has(params.status as StatusErp)) {
+      listQuery = listQuery.eq("status_erp", params.status);
+    }
+
+    const safeAgencia = params.agencia
+      ? sanitizePostgrestLike(params.agencia)
+      : "";
+    if (safeAgencia) {
+      listQuery = listQuery.ilike("agencia_sede", `%${safeAgencia}%`);
+    }
+
+    const safePuesto = params.puesto
+      ? sanitizePostgrestLike(params.puesto)
+      : "";
+    if (safePuesto) {
+      listQuery = listQuery.ilike("puesto_actual", `%${safePuesto}%`);
+    }
+
+    listQuery = listQuery
+      .order("nombres_apellidos", { ascending: true })
+      .range(from, to);
+
+    const [
+      listRes,
+      totalRes,
+      activosRes,
+      inactivosRes,
+      otrosRes,
+      lastSyncRes,
+      logsRes,
+    ] = await Promise.all([
+      listQuery,
+      supabase
+        .from("padron_colaboradores")
+        .select("id", { count: "exact", head: true }),
+      supabase
+        .from("padron_colaboradores")
+        .select("id", { count: "exact", head: true })
+        .eq("status_erp", "active"),
+      supabase
+        .from("padron_colaboradores")
+        .select("id", { count: "exact", head: true })
+        .eq("status_erp", "inactive"),
+      supabase
+        .from("padron_colaboradores")
+        .select("id", { count: "exact", head: true })
+        .in("status_erp", ["no reportado", "no inicio laboral"]),
+      supabase
+        .from("padron_colaboradores")
+        .select("ultima_sync_at")
+        .not("ultima_sync_at", "is", null)
+        .order("ultima_sync_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      isStaff
+        ? supabase
+            .from("sync_padron_logs")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(6)
+        : Promise.resolve({ data: [] as SyncPadronLog[] }),
+    ]);
+
+    const baseRows = (listRes.data as PadronColaborador[] | null) ?? [];
+    const totalCount = listRes.count ?? 0;
+    const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+
+    const compMap = new Map<
+      string,
+      Pick<PadronCompensacion, "remuneracion_mensual" | "moneda">
+    >();
+
+    if (canViewSalary && baseRows.length > 0) {
+      const ids = baseRows.map((r) => r.id);
+      const { data: compRows } = await supabase
+        .from("padron_compensaciones")
+        .select("colaborador_id, remuneracion_mensual, moneda")
+        .in("colaborador_id", ids);
+
+      (
+        (compRows as Pick<
+          PadronCompensacion,
+          "colaborador_id" | "remuneracion_mensual" | "moneda"
+        >[] | null) ?? []
+      ).forEach((c) => {
+        compMap.set(c.colaborador_id, {
+          remuneracion_mensual: c.remuneracion_mensual,
+          moneda: c.moneda,
+        });
+      });
+    }
+
+    const rows: PadronColaboradorConCompensacion[] = baseRows.map((row) => ({
+      ...row,
+      compensacion: canViewSalary ? (compMap.get(row.id) ?? null) : undefined,
+    }));
+
+    return {
+      rows,
+      totalCount,
+      page,
+      pageSize,
+      totalPages,
+      canViewSalary,
+      stats: {
+        total: totalRes.count ?? 0,
+        activos: activosRes.count ?? 0,
+        inactivos: inactivosRes.count ?? 0,
+        otros: otrosRes.count ?? 0,
+      },
+      syncLogs: (logsRes.data as SyncPadronLog[] | null) ?? [],
+      ultimaSyncAt:
+        (lastSyncRes.data?.ultima_sync_at as string | null) ?? null,
+    };
+  } catch {
+    return emptyResult;
+  }
+}

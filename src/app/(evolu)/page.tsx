@@ -133,6 +133,12 @@ export default function InicioPage() {
             >
               Revisar Postulaciones
             </Link>
+            <a
+              href="/api/reportes/gerencial"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/25 bg-white/10 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/15"
+            >
+              Reporte Gerencial
+            </a>
           </div>
         </div>
       </section>

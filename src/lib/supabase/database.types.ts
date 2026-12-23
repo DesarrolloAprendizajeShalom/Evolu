@@ -153,9 +153,19 @@ export interface RutaCarrera {
   antiguedad_min_meses: number;
   edad_min: number;
   edad_max: number;
+  requiere_sin_memo_grave: boolean;
+  requiere_sin_memo_leve_6m: boolean;
   activa: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface CatalogoPosicionPadron {
+  departamento: string;
+  puesto_actual: string;
+  total_colaboradores: number;
+  activos: number;
+  activos_globales_puesto: number;
 }
 
 export interface OportunidadInterna {

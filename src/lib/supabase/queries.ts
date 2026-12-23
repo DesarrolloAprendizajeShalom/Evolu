@@ -1,11 +1,13 @@
 import { io } from "next/cache";
 import {
   MOTIVO_DESCARTE_LABELS,
+  type CatalogoPosicionPadron,
   type ConfiguracionModelo,
   type EvaluacionAsignacion,
   type EvaluacionInstrumento,
   type MotivoDescarte,
   type OportunidadConRuta,
+  type OportunidadInterna,
   type PadronColaborador,
   type PadronColaboradorConCompensacion,
   type PadronCompensacion,
@@ -13,6 +15,7 @@ import {
   type PostulacionDetalle,
   type ResultadoTalentoConColaborador,
   type RolUsuario,
+  type RutaCarrera,
   type StatusErp,
   type SyncPadronLog,
   type UsuarioSistemaDetalle,
@@ -818,5 +821,213 @@ export async function getPadronPaginado(
     };
   } catch {
     return emptyResult;
+  }
+}
+
+export async function getCatalogoPosicionesYRutas(): Promise<{
+  catalogo: CatalogoPosicionPadron[];
+  rutas: RutaCarrera[];
+}> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const [catRes, rutasRes] = await Promise.all([
+      supabase.rpc("get_catalogo_posiciones_padron"),
+      supabase
+        .from("rutas_carrera")
+        .select("*")
+        .order("puesto_destino", { ascending: true })
+        .order("puesto_origen", { ascending: true }),
+    ]);
+
+    const rawCat =
+      (catRes.data as Array<{
+        departamento: string;
+        puesto_actual: string;
+        total_colaboradores: number | string;
+        activos: number | string;
+        activos_globales_puesto: number | string;
+      }> | null) ?? [];
+
+    const catalogo: CatalogoPosicionPadron[] = rawCat.map((r) => ({
+      departamento: r.departamento,
+      puesto_actual: r.puesto_actual,
+      total_colaboradores: Number(r.total_colaboradores ?? 0),
+      activos: Number(r.activos ?? 0),
+      activos_globales_puesto: Number(r.activos_globales_puesto ?? 0),
+    }));
+
+    return {
+      catalogo,
+      rutas: (rutasRes.data as RutaCarrera[] | null) ?? [],
+    };
+  } catch {
+    return { catalogo: [], rutas: [] };
+  }
+}
+
+export interface OportunidadColaboradorItem {
+  oportunidad: OportunidadInterna;
+  rutaAplicada: RutaCarrera;
+  elegibleCriterios: boolean;
+  motivosObservacion: string[];
+}
+
+export interface OportunidadesColaboradorResult {
+  colaborador: Pick<
+    PadronColaborador,
+    | "id"
+    | "dni"
+    | "nombres_apellidos"
+    | "puesto_actual"
+    | "departamento"
+    | "agencia_sede"
+    | "fecha_ingreso"
+    | "edad"
+    | "activo_erp"
+    | "tiene_memo_grave"
+    | "tiene_memo_leve_6m"
+  > | null;
+  rutasActivasParaMiPuesto: RutaCarrera[];
+  oportunidadesCompatibles: OportunidadColaboradorItem[];
+}
+
+function calcularMesesAntiguedad(fechaIngreso: string | null): number | null {
+  if (!fechaIngreso) return null;
+  const parts = fechaIngreso.split("-").map((v) => Number.parseInt(v, 10));
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null;
+  const [y, m, d] = parts;
+  const now = new Date();
+  let months = (now.getFullYear() - y) * 12 + (now.getMonth() + 1 - m);
+  if (now.getDate() < d) {
+    months -= 1;
+  }
+  return Math.max(0, months);
+}
+
+export async function getOportunidadesParaColaborador(
+  usuarioId: string,
+  dni: string | null,
+): Promise<OportunidadesColaboradorResult> {
+  try {
+    await io();
+    const supabase = await createClient();
+
+    const padronSelect =
+      "id, dni, nombres_apellidos, puesto_actual, departamento, agencia_sede, fecha_ingreso, edad, activo_erp, tiene_memo_grave, tiene_memo_leve_6m";
+
+    const byUsuarioRes = await supabase
+      .from("padron_colaboradores")
+      .select(padronSelect)
+      .eq("usuario_id", usuarioId)
+      .maybeSingle();
+
+    let colaborador =
+      (byUsuarioRes.data as OportunidadesColaboradorResult["colaborador"]) ??
+      null;
+
+    if (!colaborador && dni) {
+      const byDniRes = await supabase
+        .from("padron_colaboradores")
+        .select(padronSelect)
+        .eq("dni", dni)
+        .maybeSingle();
+      colaborador =
+        (byDniRes.data as OportunidadesColaboradorResult["colaborador"]) ?? null;
+    }
+
+    const [rutasRes, opRes] = await Promise.all([
+      supabase.from("rutas_carrera").select("*").eq("activa", true),
+      supabase
+        .from("oportunidades_internas")
+        .select("*")
+        .eq("estado", "abierta")
+        .order("fecha_inicio", { ascending: false }),
+    ]);
+
+    const rutasActivas = (rutasRes.data as RutaCarrera[] | null) ?? [];
+    const oportunidadesAbiertas =
+      (opRes.data as OportunidadInterna[] | null) ?? [];
+
+    const miPuestoNorm = (colaborador?.puesto_actual ?? "").trim().toUpperCase();
+    if (!miPuestoNorm) {
+      return {
+        colaborador,
+        rutasActivasParaMiPuesto: [],
+        oportunidadesCompatibles: [],
+      };
+    }
+
+    const rutasActivasParaMiPuesto = rutasActivas.filter(
+      (r) => r.puesto_origen.trim().toUpperCase() === miPuestoNorm,
+    );
+
+    const antiguedadMeses = calcularMesesAntiguedad(
+      colaborador?.fecha_ingreso ?? null,
+    );
+
+    const oportunidadesCompatibles: OportunidadColaboradorItem[] = [];
+
+    for (const op of oportunidadesAbiertas) {
+      const opObjetivoNorm = op.puesto_objetivo.trim().toUpperCase();
+      const matchedRuta =
+        rutasActivasParaMiPuesto.find((r) => op.ruta_id && r.id === op.ruta_id) ??
+        rutasActivasParaMiPuesto.find(
+          (r) => r.puesto_destino.trim().toUpperCase() === opObjetivoNorm,
+        );
+
+      if (!matchedRuta) continue;
+
+      const motivos: string[] = [];
+      if (matchedRuta.antiguedad_min_meses > 0) {
+        if (antiguedadMeses === null) {
+          motivos.push("Fecha de ingreso pendiente en padrón");
+        } else if (antiguedadMeses < matchedRuta.antiguedad_min_meses) {
+          motivos.push(
+            `Requiere ${matchedRuta.antiguedad_min_meses} meses de antigüedad (tienes ${antiguedadMeses})`,
+          );
+        }
+      }
+
+      if (colaborador?.edad === null || colaborador?.edad === undefined) {
+        motivos.push("Edad no registrada en padrón");
+      } else if (
+        colaborador.edad < matchedRuta.edad_min ||
+        colaborador.edad > matchedRuta.edad_max
+      ) {
+        motivos.push(
+          `Rango de edad ${matchedRuta.edad_min}–${matchedRuta.edad_max} años`,
+        );
+      }
+
+      if (matchedRuta.requiere_sin_memo_grave && colaborador?.tiene_memo_grave) {
+        motivos.push("Memorándum grave vigente");
+      }
+      if (
+        matchedRuta.requiere_sin_memo_leve_6m &&
+        colaborador?.tiene_memo_leve_6m
+      ) {
+        motivos.push("Memorándum leve en los últimos 6 meses");
+      }
+
+      oportunidadesCompatibles.push({
+        oportunidad: op,
+        rutaAplicada: matchedRuta,
+        elegibleCriterios: motivos.length === 0,
+        motivosObservacion: motivos,
+      });
+    }
+
+    return {
+      colaborador,
+      rutasActivasParaMiPuesto,
+      oportunidadesCompatibles,
+    };
+  } catch {
+    return {
+      colaborador: null,
+      rutasActivasParaMiPuesto: [],
+      oportunidadesCompatibles: [],
+    };
   }
 }

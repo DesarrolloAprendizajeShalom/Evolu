@@ -1,39 +1,32 @@
 import { Suspense } from "react";
-import {
-  PlaceholderModule,
-  RoleRestrictedNotice,
-} from "@/components/ui/primitives";
+import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
 import { checkModuleAccess } from "@/lib/auth";
+import { getCatalogoPosicionesYRutas } from "@/lib/supabase/queries";
+import { RutasClient } from "./rutas-client";
 
 async function RutasEvaluacionesContent() {
   const access = await checkModuleAccess(["admin", "desarrollador"]);
-  if (!access.allowed) {
+  if (!access.allowed || !access.rol) {
     return (
       <RoleRestrictedNotice
         title="Rutas y Evaluaciones restringido"
-        description="La parametrización de rutas de carrera y modelo EVA corresponde únicamente a Administrador y Equipo D&A."
+        description="La parametrización de rutas de carrera y puestos habilitados corresponde únicamente a Administrador y Equipo D&A."
       />
     );
   }
 
+  const { catalogo, rutas } = await getCatalogoPosicionesYRutas();
+
   return (
-    <PlaceholderModule
-      eyebrow="Administración de Desarrollo"
-      title="Rutas y Evaluaciones"
-      description="Configuración de rutas de carrera (puesto origen → puesto destino), criterios mínimos y parámetros del modelo EVA."
-      tables={[
-        "rutas_carrera",
-        "evaluaciones_instrumentos",
-        "configuracion_modelo",
-        "oportunidades_internas",
-      ]}
-      capabilities={[
-        "Rutas puesto_origen → puesto_destino con antigüedad mínima y rango de edad",
-        "Pesos parametrizables de EVA-001 a EVA-006 en configuracion_modelo",
-        "Cortes Bajo/Medio/Alto del Nine Box y umbrales de Readiness/Brecha",
-        "Validación de convocatorias abiertas frente a rutas activas",
-      ]}
-    />
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Administración de Desarrollo"
+        title="Rutas y Evaluaciones"
+        description="Explora todas las posiciones de planilla agrupadas por departamento y habilita qué puestos pueden postular a cada puesto objetivo."
+      />
+
+      <RutasClient catalogo={catalogo} rutas={rutas} rol={access.rol} />
+    </div>
   );
 }
 
@@ -41,7 +34,7 @@ export default function RutasEvaluacionesPage() {
   return (
     <Suspense
       fallback={
-        <div className="h-72 animate-pulse rounded-xl border border-slate-200 bg-white" />
+        <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white" />
       }
     >
       <RutasEvaluacionesContent />

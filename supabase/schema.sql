@@ -964,3 +964,25 @@ CREATE INDEX IF NOT EXISTS idx_padron_departamento ON public.padron_colaboradore
 CREATE INDEX IF NOT EXISTS idx_padron_nombres_btree ON public.padron_colaboradores (nombres_apellidos);
 
 -- Ver migración fix_sync_padron_lote_coalesce para la definición completa de public.sync_padron_lote(...).
+
+-- =============================================================================
+-- 7. EVOLUCIÓN v4: CATÁLOGO DE POSICIONES Y MATRIZ GLOBAL DE RUTAS POR PUESTO
+-- =============================================================================
+
+ALTER TABLE public.rutas_carrera
+  ADD COLUMN IF NOT EXISTS requiere_sin_memo_grave boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS requiere_sin_memo_leve_6m boolean NOT NULL DEFAULT true;
+
+DROP POLICY IF EXISTS "rutas_select_by_role" ON public.rutas_carrera;
+CREATE POLICY "rutas_select_by_role"
+  ON public.rutas_carrera FOR SELECT
+  TO authenticated
+  USING (
+    (SELECT private.current_user_role()) IN ('admin', 'desarrollador')
+    OR (
+      activa = true
+      AND (SELECT private.current_user_role()) IN ('postulante', 'evaluador')
+    )
+  );
+
+-- Ver migración fix_catalogo_posiciones_security_invoker para public.get_catalogo_posiciones_padron().

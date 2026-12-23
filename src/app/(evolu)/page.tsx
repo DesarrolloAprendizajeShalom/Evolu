@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowRightIcon } from "@/components/icons";
-import { KpiCard } from "@/components/ui/primitives";
+import { KpiCard, RoleRestrictedNotice } from "@/components/ui/primitives";
+import { getCurrentSystemProfile } from "@/lib/auth";
 import { getInicioKpis } from "@/lib/supabase/queries";
 
 const FEATURE_CHIPS = [
@@ -87,7 +88,87 @@ function InicioKpiSkeleton() {
   );
 }
 
-export default function InicioPage() {
+async function InicioContent() {
+  const profile = await getCurrentSystemProfile();
+  const sysUser = profile?.systemUser;
+
+  if (!sysUser || !sysUser.activo) {
+    return (
+      <RoleRestrictedNotice
+        title="Acceso no habilitado"
+        description="Tu cuenta no tiene un perfil activo en EVOLU. Comunícate con Desarrollo y Aprendizaje."
+      />
+    );
+  }
+
+  const isStaff = sysUser.rol === "admin" || sysUser.rol === "desarrollador";
+
+  if (!isStaff) {
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-2xl border border-[#232D5C] bg-[#232D5C] px-6 py-8 text-white shadow-sm sm:px-8">
+          <div className="pointer-events-none absolute top-0 right-0 h-full w-1.5 bg-[#E81C23]/80" />
+          <p className="text-xs font-semibold uppercase tracking-widest text-white/70">
+            EVOLU · Shalom Empresarial · Mi Portal
+          </p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight">
+            Bienvenido, {sysUser.nombre_completo}
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-white/80">
+            Tu acceso está configurado en modo colaborador. Actualmente tienes
+            habilitadas tus pestañas personales mientras se completan los flujos
+            interactivos de postulación y evaluación.
+          </p>
+        </section>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Link
+            href="/oportunidades"
+            className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-[#232D5C]/40 hover:shadow-sm"
+          >
+            <div>
+              <span className="inline-flex rounded-md bg-[#232D5C]/8 px-2 py-0.5 text-[11px] font-semibold text-[#232D5C]">
+                Movilidad Interna · En desarrollo
+              </span>
+              <h2 className="mt-2.5 text-base font-semibold text-[#3F3F3F] group-hover:text-[#232D5C]">
+                Oportunidades
+              </h2>
+              <p className="mt-1 text-sm text-[#3F3F3F]/75">
+                Consulta convocatorias abiertas y próximos procesos de ascenso
+                dentro de Shalom.
+              </p>
+            </div>
+            <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#232D5C]">
+              Abrir Oportunidades
+              <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </Link>
+
+          <Link
+            href="/mis-evaluaciones"
+            className="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-2xs transition hover:border-[#232D5C]/40 hover:shadow-sm"
+          >
+            <div>
+              <span className="inline-flex rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                Pendiente de desarrollar
+              </span>
+              <h2 className="mt-2.5 text-base font-semibold text-[#3F3F3F] group-hover:text-[#232D5C]">
+                Mis evaluaciones
+              </h2>
+              <p className="mt-1 text-sm text-[#3F3F3F]/75">
+                Bandeja personal donde aparecerán tus evaluaciones habilitadas.
+              </p>
+            </div>
+            <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#232D5C]">
+              Abrir Mis evaluaciones
+              <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Banner corporativo principal */}
@@ -189,5 +270,13 @@ export default function InicioPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+export default function InicioPage() {
+  return (
+    <Suspense fallback={<InicioKpiSkeleton />}>
+      <InicioContent />
+    </Suspense>
   );
 }

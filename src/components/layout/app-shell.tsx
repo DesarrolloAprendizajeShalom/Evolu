@@ -21,13 +21,16 @@ import {
   UsersIcon,
   XIcon,
 } from "@/components/icons";
+import type { RolUsuario } from "@/lib/supabase/database.types";
 import type { SidebarContextData } from "@/lib/supabase/queries";
 
 interface NavItem {
   label: string;
   href: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
+  roles: RolUsuario[];
   showPendingBadge?: boolean;
+  badgeText?: string;
 }
 
 interface NavGroup {
@@ -37,20 +40,79 @@ interface NavGroup {
 
 const NAV_GROUPS: NavGroup[] = [
   {
+    title: "MI PORTAL",
+    items: [
+      {
+        label: "Oportunidades",
+        href: "/oportunidades",
+        icon: BriefcaseIcon,
+        roles: ["postulante", "evaluador"],
+      },
+      {
+        label: "Mis evaluaciones",
+        href: "/mis-evaluaciones",
+        icon: ClipboardCheckIcon,
+        roles: ["postulante", "evaluador"],
+        badgeText: "Pronto",
+      },
+      {
+        label: "Mi Agencia",
+        href: "/padron",
+        icon: DatabaseIcon,
+        roles: ["evaluador"],
+      },
+    ],
+  },
+  {
     title: "GESTIÓN DE TALENTO",
     items: [
-      { label: "Inicio", href: "/", icon: HomeIcon },
-      { label: "Talento", href: "/talento", icon: UsersIcon },
-      { label: "Nine Box", href: "/nine-box", icon: GridNineIcon },
-      { label: "Evaluaciones", href: "/evaluaciones", icon: ClipboardCheckIcon },
-      { label: "Desarrollo", href: "/desarrollo", icon: TrendingUpIcon },
+      {
+        label: "Inicio",
+        href: "/",
+        icon: HomeIcon,
+        roles: ["admin", "desarrollador"],
+      },
+      {
+        label: "Talento",
+        href: "/talento",
+        icon: UsersIcon,
+        roles: ["admin", "desarrollador"],
+      },
+      {
+        label: "Nine Box",
+        href: "/nine-box",
+        icon: GridNineIcon,
+        roles: ["admin", "desarrollador"],
+      },
+      {
+        label: "Evaluaciones",
+        href: "/evaluaciones",
+        icon: ClipboardCheckIcon,
+        roles: ["admin", "desarrollador"],
+      },
+      {
+        label: "Desarrollo",
+        href: "/desarrollo",
+        icon: TrendingUpIcon,
+        roles: ["admin", "desarrollador"],
+      },
     ],
   },
   {
     title: "DECISIONES",
     items: [
-      { label: "Sucesión", href: "/sucesion", icon: GitBranchIcon },
-      { label: "Seguimiento", href: "/seguimiento", icon: ActivityIcon },
+      {
+        label: "Sucesión",
+        href: "/sucesion",
+        icon: GitBranchIcon,
+        roles: ["admin", "desarrollador"],
+      },
+      {
+        label: "Seguimiento",
+        href: "/seguimiento",
+        icon: ActivityIcon,
+        roles: ["admin", "desarrollador"],
+      },
     ],
   },
   {
@@ -60,25 +122,39 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Postulaciones",
         href: "/postulaciones",
         icon: InboxIcon,
+        roles: ["admin", "desarrollador"],
         showPendingBadge: true,
       },
       {
         label: "Oportunidades Internas",
         href: "/oportunidades",
         icon: BriefcaseIcon,
+        roles: ["admin", "desarrollador"],
       },
       {
         label: "Dashboard de Postulaciones",
         href: "/dashboard-postulaciones",
         icon: BarChartIcon,
+        roles: ["admin", "desarrollador"],
       },
       {
         label: "Rutas y Evaluaciones",
         href: "/rutas-evaluaciones",
         icon: RouteIcon,
+        roles: ["admin", "desarrollador"],
       },
-      { label: "Padrón RR. HH.", href: "/padron", icon: DatabaseIcon },
-      { label: "Usuarios y Accesos", href: "/usuarios", icon: ShieldIcon },
+      {
+        label: "Padrón RR. HH.",
+        href: "/padron",
+        icon: DatabaseIcon,
+        roles: ["admin", "desarrollador"],
+      },
+      {
+        label: "Usuarios y Accesos",
+        href: "/usuarios",
+        icon: ShieldIcon,
+        roles: ["admin"],
+      },
     ],
   },
 ];
@@ -130,60 +206,77 @@ function SidebarContent({
         </div>
       </div>
 
-      {/* Grupos de navegación */}
+      {/* Grupos de navegación filtrados por rol */}
       <nav
         aria-label="Navegación principal EVOLU"
         className="space-y-4 px-3 py-4"
       >
-        {NAV_GROUPS.map((group) => (
-          <div key={group.title}>
-            <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-white/45">
-              {group.title}
-            </p>
-            <ul className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active = isActive(item.href);
+        {NAV_GROUPS.map((group) => {
+          const visibleItems = context.rol
+            ? group.items.filter((item) => item.roles.includes(context.rol!))
+            : [];
+          if (visibleItems.length === 0) return null;
 
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={onNavigate}
-                      className={`flex items-center justify-between gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition-colors ${
-                        active
-                          ? "bg-white font-semibold text-[#232D5C] shadow-xs"
-                          : "font-medium text-white/80 hover:bg-white/10 hover:text-white"
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-2.5">
-                        <Icon
-                          className={`h-4 w-4 shrink-0 ${
-                            active ? "text-[#232D5C]" : "text-white/60"
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </span>
+          return (
+            <div key={group.title}>
+              <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-white/45">
+                {group.title}
+              </p>
+              <ul className="space-y-0.5">
+                {visibleItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = isActive(item.href);
 
-                      {item.showPendingBadge ? (
-                        <span
-                          title="Solicitudes pendientes de validación"
-                          className={`inline-flex min-w-[1.35rem] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                            active
-                              ? "bg-[#E81C23]/20 text-[#232D5C]"
-                              : "bg-[#E81C23]/80 text-white"
-                          }`}
-                        >
-                          {context.pendingPostulaciones}
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={onNavigate}
+                        className={`flex items-center justify-between gap-2.5 rounded-lg px-3 py-1.5 text-[13px] transition-colors ${
+                          active
+                            ? "bg-white font-semibold text-[#232D5C] shadow-xs"
+                            : "font-medium text-white/80 hover:bg-white/10 hover:text-white"
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Icon
+                            className={`h-4 w-4 shrink-0 ${
+                              active ? "text-[#232D5C]" : "text-white/60"
+                            }`}
+                          />
+                          <span className="truncate">{item.label}</span>
                         </span>
-                      ) : null}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
+
+                        {item.showPendingBadge ? (
+                          <span
+                            title="Solicitudes pendientes de validación"
+                            className={`inline-flex min-w-[1.35rem] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                              active
+                                ? "bg-[#E81C23]/20 text-[#232D5C]"
+                                : "bg-[#E81C23]/80 text-white"
+                            }`}
+                          >
+                            {context.pendingPostulaciones}
+                          </span>
+                        ) : item.badgeText ? (
+                          <span
+                            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              active
+                                ? "bg-[#232D5C]/10 text-[#232D5C]"
+                                : "bg-white/10 text-white/75"
+                            }`}
+                          >
+                            {item.badgeText}
+                          </span>
+                        ) : null}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })}
       </nav>
 
       {/* Pie compacto integrado al scroll (sin caja oscura ni ruido visual) */}

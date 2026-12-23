@@ -1,6 +1,6 @@
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
-import type { UsuarioSistema } from "@/lib/supabase/database.types";
+import type { RolUsuario, UsuarioSistema } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -89,5 +89,21 @@ export async function getCurrentSystemProfile(): Promise<{
     authUserId: user.id,
     email: user.email ?? null,
     systemUser: (systemUser as UsuarioSistema | null) ?? null,
+  };
+}
+
+export async function checkModuleAccess(allowedRoles: RolUsuario[]): Promise<{
+  allowed: boolean;
+  rol: RolUsuario | null;
+  systemUser: UsuarioSistema | null;
+}> {
+  const profile = await getCurrentSystemProfile();
+  const sysUser = profile?.systemUser ?? null;
+  const rol = sysUser?.activo ? sysUser.rol : null;
+
+  return {
+    allowed: Boolean(rol && allowedRoles.includes(rol)),
+    rol,
+    systemUser: sysUser,
   };
 }

@@ -1,14 +1,21 @@
 import { Suspense } from "react";
-import { PageHeader } from "@/components/ui/primitives";
+import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
+import { checkModuleAccess } from "@/lib/auth";
 import { getResultadosTalento } from "@/lib/supabase/queries";
 import { TalentoClient } from "./talento-client";
 
 async function TalentoData() {
-  const rows = await getResultadosTalento();
-  return <TalentoClient initialRows={rows} />;
-}
+  const access = await checkModuleAccess(["admin", "desarrollador"]);
+  if (!access.allowed) {
+    return (
+      <RoleRestrictedNotice
+        title="Módulo Talento restringido"
+        description="La lectura consolidada de Talento, Nine Box y brechas es exclusiva de Administrador y Equipo D&A."
+      />
+    );
+  }
 
-export default function TalentoPage() {
+  const rows = await getResultadosTalento();
   return (
     <div className="space-y-6">
       <PageHeader
@@ -33,13 +40,19 @@ export default function TalentoPage() {
         }
       />
 
-      <Suspense
-        fallback={
-          <div className="h-72 animate-pulse rounded-xl border border-slate-200 bg-white" />
-        }
-      >
-        <TalentoData />
-      </Suspense>
+      <TalentoClient initialRows={rows} />
     </div>
+  );
+}
+
+export default function TalentoPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-72 animate-pulse rounded-xl border border-slate-200 bg-white" />
+      }
+    >
+      <TalentoData />
+    </Suspense>
   );
 }

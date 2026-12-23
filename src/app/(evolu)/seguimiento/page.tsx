@@ -1,6 +1,21 @@
-import { PlaceholderModule } from "@/components/ui/primitives";
+import { Suspense } from "react";
+import {
+  PlaceholderModule,
+  RoleRestrictedNotice,
+} from "@/components/ui/primitives";
+import { checkModuleAccess } from "@/lib/auth";
 
-export default function SeguimientoPage() {
+async function SeguimientoContent() {
+  const access = await checkModuleAccess(["admin", "desarrollador"]);
+  if (!access.allowed) {
+    return (
+      <RoleRestrictedNotice
+        title="Módulo Seguimiento restringido"
+        description="El tablero de seguimiento de comités y PDI es exclusivo de Administrador y Equipo D&A."
+      />
+    );
+  }
+
   return (
     <PlaceholderModule
       eyebrow="Decisiones"
@@ -18,5 +33,17 @@ export default function SeguimientoPage() {
         "Bitácora de seguimiento por colaborador y líder evaluador",
       ]}
     />
+  );
+}
+
+export default function SeguimientoPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-72 animate-pulse rounded-xl border border-slate-200 bg-white" />
+      }
+    >
+      <SeguimientoContent />
+    </Suspense>
   );
 }

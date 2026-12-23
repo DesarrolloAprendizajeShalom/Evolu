@@ -87,10 +87,14 @@ export async function getSidebarContext(): Promise<SidebarContextData> {
       }
     }
 
-    const { count } = await supabase
-      .from("postulaciones")
-      .select("id", { count: "exact", head: true })
-      .eq("estado", "pendiente_validacion");
+    let pendingPostulaciones = 0;
+    if (rol === "admin" || rol === "desarrollador") {
+      const { count } = await supabase
+        .from("postulaciones")
+        .select("id", { count: "exact", head: true })
+        .eq("estado", "pendiente_validacion");
+      pendingPostulaciones = count ?? 0;
+    }
 
     return {
       userName,
@@ -98,7 +102,7 @@ export async function getSidebarContext(): Promise<SidebarContextData> {
       roleLabel,
       rol,
       agenciaSede,
-      pendingPostulaciones: count ?? 0,
+      pendingPostulaciones,
       isAuthenticated,
     };
   } catch {

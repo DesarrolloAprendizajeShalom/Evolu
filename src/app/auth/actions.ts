@@ -188,7 +188,7 @@ export async function signIn(
 
   const { data: sysUser } = await supabase
     .from("usuarios_sistema")
-    .select("activo")
+    .select("activo, rol")
     .eq("auth_user_id", data.user.id)
     .maybeSingle();
 
@@ -200,8 +200,14 @@ export async function signIn(
     };
   }
 
+  const destination =
+    (sysUser?.rol === "postulante" || sysUser?.rol === "evaluador") &&
+    next === "/"
+      ? "/oportunidades"
+      : next;
+
   revalidatePath("/", "layout");
-  redirect(next);
+  redirect(destination);
 }
 
 export async function signOut() {

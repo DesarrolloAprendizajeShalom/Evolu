@@ -1,25 +1,22 @@
 import { Suspense } from "react";
-import { PageHeader } from "@/components/ui/primitives";
-import { getCurrentSystemProfile } from "@/lib/auth";
+import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
+import { checkModuleAccess } from "@/lib/auth";
 import { getPostulacionesDetalle } from "@/lib/supabase/queries";
 import { PostulacionesClient } from "./postulaciones-client";
 
 async function PostulacionesData() {
-  const [postulaciones, profile] = await Promise.all([
-    getPostulacionesDetalle(),
-    getCurrentSystemProfile(),
-  ]);
-  const rol = profile?.systemUser?.rol;
-  const canReview =
-    Boolean(profile?.systemUser?.activo) &&
-    (rol === "admin" || rol === "desarrollador");
+  const access = await checkModuleAccess(["admin", "desarrollador"]);
+  if (!access.allowed) {
+    return (
+      <RoleRestrictedNotice
+        title="Bandeja de Postulaciones D&A restringida"
+        description="La revisión y aprobación de postulaciones corresponde únicamente a Administrador y Equipo D&A."
+      />
+    );
+  }
 
-  return (
-    <PostulacionesClient postulaciones={postulaciones} canReview={canReview} />
-  );
-}
+  const postulaciones = await getPostulacionesDetalle();
 
-export default function PostulacionesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
@@ -27,14 +24,19 @@ export default function PostulacionesPage() {
         title="Postulaciones"
         description="Valida elegibilidad automática, agencia y encargado asignado; aprueba o rechaza con motivos estandarizados."
       />
-
-      <Suspense
-        fallback={
-          <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white" />
-        }
-      >
-        <PostulacionesData />
-      </Suspense>
+      <PostulacionesClient postulaciones={postulaciones} canReview />
     </div>
+  );
+}
+
+export default function PostulacionesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white" />
+      }
+    >
+      <PostulacionesData />
+    </Suspense>
   );
 }

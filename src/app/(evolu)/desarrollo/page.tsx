@@ -1,14 +1,21 @@
 import { Suspense } from "react";
-import { PageHeader } from "@/components/ui/primitives";
+import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
+import { checkModuleAccess } from "@/lib/auth";
 import { getPlanesDesarrollo } from "@/lib/supabase/queries";
 import { DesarrolloClient } from "./desarrollo-client";
 
 async function DesarrolloData() {
-  const planes = await getPlanesDesarrollo();
-  return <DesarrolloClient planes={planes} />;
-}
+  const access = await checkModuleAccess(["admin", "desarrollador"]);
+  if (!access.allowed) {
+    return (
+      <RoleRestrictedNotice
+        title="Módulo Desarrollo (PDI) restringido"
+        description="El seguimiento global de planes de desarrollo y brechas es exclusivo de Administrador y Equipo D&A."
+      />
+    );
+  }
 
-export default function DesarrolloPage() {
+  const planes = await getPlanesDesarrollo();
   return (
     <div className="space-y-6">
       <PageHeader
@@ -25,13 +32,19 @@ export default function DesarrolloPage() {
         }
       />
 
-      <Suspense
-        fallback={
-          <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white" />
-        }
-      >
-        <DesarrolloData />
-      </Suspense>
+      <DesarrolloClient planes={planes} />
     </div>
+  );
+}
+
+export default function DesarrolloPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white" />
+      }
+    >
+      <DesarrolloData />
+    </Suspense>
   );
 }

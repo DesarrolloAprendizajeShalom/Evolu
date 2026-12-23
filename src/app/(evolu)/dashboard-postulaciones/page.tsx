@@ -3,10 +3,22 @@ import {
   EmptyTableRow,
   KpiCard,
   PageHeader,
+  RoleRestrictedNotice,
 } from "@/components/ui/primitives";
+import { checkModuleAccess } from "@/lib/auth";
 import { getDashboardPostulacionesData } from "@/lib/supabase/queries";
 
 async function DashboardPostulacionesContent() {
+  const access = await checkModuleAccess(["admin", "desarrollador"]);
+  if (!access.allowed) {
+    return (
+      <RoleRestrictedNotice
+        title="Dashboard de Postulaciones restringido"
+        description="Los indicadores ejecutivos y reportes gerenciales son exclusivos de Administrador y Equipo D&A."
+      />
+    );
+  }
+
   const {
     recibidas,
     porRevisar,
@@ -24,6 +36,19 @@ async function DashboardPostulacionesContent() {
 
   return (
     <div className="space-y-6">
+      <PageHeader
+        eyebrow="Administración de Desarrollo"
+        title="Dashboard de Postulaciones"
+        description="Indicadores operativos, SLA de revisión, tendencia de 14 días, motivos estandarizados y conversión por convocatoria."
+        actions={
+          <a
+            href="/api/reportes/gerencial"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349]"
+          >
+            Exportar Reporte Gerencial
+          </a>
+        }
+      />
       {/* 8 KPIs compactos */}
       <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
@@ -222,28 +247,12 @@ async function DashboardPostulacionesContent() {
 
 export default function DashboardPostulacionesPage() {
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Administración de Desarrollo"
-        title="Dashboard de Postulaciones"
-        description="Indicadores operativos, SLA de revisión, tendencia de 14 días, motivos estandarizados y conversión por convocatoria."
-        actions={
-          <a
-            href="/api/reportes/gerencial"
-            className="inline-flex items-center gap-2 rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349]"
-          >
-            Exportar Reporte Gerencial
-          </a>
-        }
-      />
-
-      <Suspense
-        fallback={
-          <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white" />
-        }
-      >
-        <DashboardPostulacionesContent />
-      </Suspense>
-    </div>
+    <Suspense
+      fallback={
+        <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white" />
+      }
+    >
+      <DashboardPostulacionesContent />
+    </Suspense>
   );
 }

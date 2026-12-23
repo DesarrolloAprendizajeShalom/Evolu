@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type {
   EstadoOportunidad,
@@ -330,5 +331,43 @@ export function PlaceholderModule({
         </section>
       </div>
     </div>
+  );
+}
+
+export function RoleRestrictedNotice({
+  title = "Acceso restringido",
+  description = "Este módulo está disponible únicamente para el Administrador o el Equipo de Desarrollo (D&A).",
+  fallbackHref = "/oportunidades",
+  fallbackLabel = "Ir a Oportunidades",
+}: {
+  title?: string;
+  description?: string;
+  fallbackHref?: string;
+  fallbackLabel?: string;
+}) {
+  return (
+    <section className="rounded-xl border border-[#E81C23]/40 bg-white p-6 shadow-2xs">
+      <p className="text-xs font-semibold uppercase tracking-wider text-[#E81C23]">
+        Permisos limitados
+      </p>
+      <h2 className="mt-1 text-lg font-bold text-[#232D5C]">{title}</h2>
+      <p className="mt-1.5 max-w-2xl text-sm text-[#3F3F3F]/80">
+        {description}
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2.5">
+        <Link
+          href={fallbackHref}
+          className="inline-flex items-center rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1b2349]"
+        >
+          {fallbackLabel}
+        </Link>
+        <Link
+          href="/mis-evaluaciones"
+          className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-[#3F3F3F] transition hover:bg-slate-50"
+        >
+          Mis evaluaciones
+        </Link>
+      </div>
+    </section>
   );
 }

@@ -1,6 +1,21 @@
-import { PlaceholderModule } from "@/components/ui/primitives";
+import { Suspense } from "react";
+import {
+  PlaceholderModule,
+  RoleRestrictedNotice,
+} from "@/components/ui/primitives";
+import { checkModuleAccess } from "@/lib/auth";
 
-export default function RutasEvaluacionesPage() {
+async function RutasEvaluacionesContent() {
+  const access = await checkModuleAccess(["admin", "desarrollador"]);
+  if (!access.allowed) {
+    return (
+      <RoleRestrictedNotice
+        title="Rutas y Evaluaciones restringido"
+        description="La parametrización de rutas de carrera y modelo EVA corresponde únicamente a Administrador y Equipo D&A."
+      />
+    );
+  }
+
   return (
     <PlaceholderModule
       eyebrow="Administración de Desarrollo"
@@ -19,5 +34,17 @@ export default function RutasEvaluacionesPage() {
         "Validación de convocatorias abiertas frente a rutas activas",
       ]}
     />
+  );
+}
+
+export default function RutasEvaluacionesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-72 animate-pulse rounded-xl border border-slate-200 bg-white" />
+      }
+    >
+      <RutasEvaluacionesContent />
+    </Suspense>
   );
 }

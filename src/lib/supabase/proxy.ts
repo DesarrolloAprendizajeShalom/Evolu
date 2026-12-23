@@ -26,10 +26,10 @@ function redirectWithCookies(url: URL, source: NextResponse) {
     redirectResponse.cookies.set(cookie);
   });
 
-  const cacheControl = source.headers.get("cache-control");
-  if (cacheControl) {
-    redirectResponse.headers.set("cache-control", cacheControl);
-  }
+  redirectResponse.headers.set(
+    "cache-control",
+    "no-store, no-cache, must-revalidate",
+  );
 
   return redirectResponse;
 }
@@ -63,9 +63,26 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  // Do not run code between createServerClient and supabase.auth.getClaims().
-  const { data } = await supabase.auth.getClaims();
-  const isAuthenticated = Boolean(data?.claims);
+  // Validate active session with Auth server so revoked/stale cookies never cause / <-> /login redirect loops.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const isAuthenticated = Boolean(user);
+
+  if (!isAuthenticated) {
+    const staleAuthCookies = request.cookies
+      .getAll()
+      .filter((c) => c.name.startsWith("sb-") && c.name.includes("-auth-token"));
+
+    if (staleAuthCookies.length > 0) {
+      staleAuthCookies.forEach((c) => {
+        supabaseResponse.cookies.set(c.name, "", {
+          path: "/",
+          maxAge: 0,
+        });
+      });
+    }
+  }
 
   const { pathname, search } = request.nextUrl;
   const isPublic = matchesPrefix(pathname, PUBLIC_PREFIXES);
@@ -80,7 +97,11 @@ export async function updateSession(request: NextRequest) {
     return redirectWithCookies(loginUrl, supabaseResponse);
   }
 
-  if (isAuthenticated && matchesPrefix(pathname, AUTH_UI_ROUTES)) {
+  if (
+    isAuthenticated &&
+    matchesPrefix(pathname, AUTH_UI_ROUTES) &&
+    !request.nextUrl.searchParams.has("error")
+  ) {
     const homeUrl = request.nextUrl.clone();
     homeUrl.pathname = "/";
     homeUrl.search = "";

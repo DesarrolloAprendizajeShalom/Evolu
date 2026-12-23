@@ -195,7 +195,7 @@ const POSTULACION_META: Record<
 > = {
   pendiente_validacion: {
     label: "PENDIENTE_VALIDACION",
-    className: "bg-amber-50/80 text-amber-800 ring-amber-200",
+    className: "bg-blue-50 text-[#232D5C] ring-blue-200",
   },
   aprobada: {
     label: "APROBADA",
@@ -203,7 +203,7 @@ const POSTULACION_META: Record<
   },
   rechazada: {
     label: "RECHAZADA",
-    className: "bg-[#E81C23]/20 text-[#3F3F3F] ring-[#E81C23]/50",
+    className: "bg-[#E81C23]/15 text-[#E81C23] ring-[#E81C23]/30",
   },
 };
 

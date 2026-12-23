@@ -1,31 +1,28 @@
 import { Suspense } from "react";
-import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
+import { RoleRestrictedNotice } from "@/components/ui/primitives";
+import { PostulacionesShell } from "@/components/postulaciones/PostulacionesShell";
 import { checkModuleAccess } from "@/lib/auth";
-import { getPostulacionesDetalle } from "@/lib/supabase/queries";
-import { PostulacionesClient } from "./postulaciones-client";
+import { getPostulacionesWorkspaceData } from "@/lib/supabase/queries";
 
 async function PostulacionesData() {
   const access = await checkModuleAccess(["admin", "desarrollador"]);
-  if (!access.allowed) {
+  if (!access.allowed || !access.rol) {
     return (
       <RoleRestrictedNotice
         title="Bandeja de Postulaciones D&A restringida"
-        description="La revisión y aprobación de postulaciones corresponde únicamente a Administrador y Equipo D&A."
+        description="La revisión de solicitudes, gestión de expedientes y control operativo corresponde únicamente a Administrador y Equipo D&A."
       />
     );
   }
 
-  const postulaciones = await getPostulacionesDetalle();
+  const data = await getPostulacionesWorkspaceData();
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Administración de Desarrollo"
-        title="Postulaciones"
-        description="Valida elegibilidad automática, agencia y encargado asignado; aprueba o rechaza con motivos estandarizados."
-      />
-      <PostulacionesClient postulaciones={postulaciones} canReview />
-    </div>
+    <PostulacionesShell
+      data={data}
+      rol={access.rol}
+      referenceNowMs={data.referenceNowMs}
+    />
   );
 }
 
@@ -33,7 +30,7 @@ export default function PostulacionesPage() {
   return (
     <Suspense
       fallback={
-        <div className="h-80 animate-pulse rounded-xl border border-slate-200 bg-white" />
+        <div className="h-96 animate-pulse rounded-xl border border-slate-200 bg-white" />
       }
     >
       <PostulacionesData />

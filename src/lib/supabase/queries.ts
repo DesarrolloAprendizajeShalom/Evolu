@@ -13,6 +13,8 @@ import {
   type PadronCompensacion,
   type PlanDesarrolloConColaborador,
   type PostulacionDetalle,
+  type PostulacionesWorkspaceData,
+  type ResultadoTalento,
   type ResultadoTalentoConColaborador,
   type RolUsuario,
   type RutaCarrera,
@@ -282,6 +284,7 @@ export async function getPostulacionesDetalle(): Promise<PostulacionDetalle[]> {
         `
         id,
         codigo_solicitud,
+        codigo_expediente,
         oportunidad_id,
         colaborador_id,
         agencia_snapshot,
@@ -290,6 +293,11 @@ export async function getPostulacionesDetalle(): Promise<PostulacionDetalle[]> {
         detalle_validacion_auto,
         respuestas_filtro,
         estado,
+        etapa_actual,
+        estado_expediente,
+        es_historico_sin_convocatoria,
+        avance_pct,
+        prioridad,
         motivo_descarte,
         observacion_da,
         created_at,
@@ -328,6 +336,65 @@ export async function getPostulacionesDetalle(): Promise<PostulacionDetalle[]> {
     return data as unknown as PostulacionDetalle[];
   } catch {
     return [];
+  }
+}
+
+export async function getPostulacionesWorkspaceData(): Promise<PostulacionesWorkspaceData> {
+  try {
+    await io();
+    const supabase = await createClient();
+
+    const [
+      postulaciones,
+      opRes,
+      instRes,
+      asigRes,
+      resTalentoRes,
+      configRes,
+    ] = await Promise.all([
+      getPostulacionesDetalle(),
+      supabase
+        .from("oportunidades_internas")
+        .select("*")
+        .order("fecha_inicio", { ascending: false }),
+      supabase
+        .from("evaluaciones_instrumentos")
+        .select("*")
+        .order("codigo", { ascending: true }),
+      supabase.from("evaluaciones_asignaciones").select("*"),
+      supabase.from("resultados_talento").select("*"),
+      supabase
+        .from("configuracion_modelo")
+        .select("valor")
+        .eq("clave", "portal_colaborador_recepcion")
+        .maybeSingle(),
+    ]);
+
+    const valorConfig = configRes.data?.valor as
+      | { habilitado?: boolean }
+      | null
+      | undefined;
+
+    return {
+      postulaciones,
+      oportunidades: (opRes.data as OportunidadInterna[] | null) ?? [],
+      instrumentos: (instRes.data as EvaluacionInstrumento[] | null) ?? [],
+      asignaciones: (asigRes.data as EvaluacionAsignacion[] | null) ?? [],
+      resultadosTalento:
+        (resTalentoRes.data as ResultadoTalento[] | null) ?? [],
+      portalRecepcionHabilitado: Boolean(valorConfig?.habilitado),
+      referenceNowMs: Date.now(),
+    };
+  } catch {
+    return {
+      postulaciones: [],
+      oportunidades: [],
+      instrumentos: [],
+      asignaciones: [],
+      resultadosTalento: [],
+      portalRecepcionHabilitado: false,
+      referenceNowMs: Date.now(),
+    };
   }
 }
 

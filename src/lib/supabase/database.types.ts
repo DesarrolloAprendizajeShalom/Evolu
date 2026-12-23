@@ -11,6 +11,40 @@ export type EstadoPostulacion =
   | "aprobada"
   | "rechazada";
 
+export type EtapaPostulacion =
+  | "solicitud"
+  | "evaluaciones"
+  | "validacion_talento"
+  | "desarrollo"
+  | "aprobada"
+  | "promovida"
+  | "anulada";
+
+export type EstadoExpediente =
+  | "activa"
+  | "en_desarrollo"
+  | "aprobada"
+  | "promovida"
+  | "anulada";
+
+export const ETAPA_POSTULACION_LABELS: Record<EtapaPostulacion, string> = {
+  solicitud: "Solicitud",
+  evaluaciones: "Evaluaciones",
+  validacion_talento: "Validación Talento",
+  desarrollo: "Desarrollo",
+  aprobada: "Aprobada",
+  promovida: "Promovida",
+  anulada: "Anulada",
+};
+
+export const ESTADO_EXPEDIENTE_LABELS: Record<EstadoExpediente, string> = {
+  activa: "Activa",
+  en_desarrollo: "En desarrollo",
+  aprobada: "Aprobada",
+  promovida: "Promovida",
+  anulada: "Anulada",
+};
+
 export type MotivoDescarte =
   | "antiguedad"
   | "puesto"
@@ -187,7 +221,8 @@ export interface OportunidadInterna {
 export interface Postulacion {
   id: string;
   codigo_solicitud: string;
-  oportunidad_id: string;
+  codigo_expediente: string | null;
+  oportunidad_id: string | null;
   colaborador_id: string;
   agencia_snapshot: string | null;
   encargado_asignado_id: string | null;
@@ -195,6 +230,11 @@ export interface Postulacion {
   detalle_validacion_auto: Record<string, unknown>;
   respuestas_filtro: unknown[];
   estado: EstadoPostulacion;
+  etapa_actual: EtapaPostulacion;
+  estado_expediente: EstadoExpediente | null;
+  es_historico_sin_convocatoria: boolean;
+  avance_pct: number;
+  prioridad: string | null;
   motivo_descarte: MotivoDescarte | null;
   observacion_da: string | null;
   created_at: string;
@@ -296,6 +336,16 @@ export interface PostulacionDetalle extends Postulacion {
     UsuarioSistema,
     "id" | "nombre_completo" | "email" | "agencia_sede"
   > | null;
+}
+
+export interface PostulacionesWorkspaceData {
+  postulaciones: PostulacionDetalle[];
+  oportunidades: OportunidadInterna[];
+  instrumentos: EvaluacionInstrumento[];
+  asignaciones: EvaluacionAsignacion[];
+  resultadosTalento: ResultadoTalento[];
+  portalRecepcionHabilitado: boolean;
+  referenceNowMs: number;
 }
 
 export interface OportunidadConRuta extends OportunidadInterna {

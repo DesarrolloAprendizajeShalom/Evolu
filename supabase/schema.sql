@@ -986,3 +986,11 @@ CREATE POLICY "rutas_select_by_role"
   );
 
 -- Ver migración fix_catalogo_posiciones_security_invoker para public.get_catalogo_posiciones_padron().
+
+-- =============================================================================
+-- 8. EVOLUCIÓN v5: MÓDULO POSTULACIONES (4 PESTAÑAS OPERATIVAS)
+-- =============================================================================
+-- Ver migración completa en supabase/migrations/postulaciones_extend.sql
+-- Agrega a public.postulaciones: codigo_expediente, etapa_actual, estado_expediente,
+-- es_historico_sin_convocatoria, avance_pct, prioridad, updated_at y semilla
+-- portal_colaborador_recepcion en public.configuracion_modelo.

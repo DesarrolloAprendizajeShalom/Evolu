@@ -2,6 +2,8 @@ import { io } from "next/cache";
 import {
   MOTIVO_DESCARTE_LABELS,
   type CatalogoPosicionPadron,
+  type CompetenciaDimensionMapeo,
+  type CompetenciaMaestra,
   type ConfiguracionModelo,
   type EvaluacionAlternativa,
   type EvaluacionAsignacion,
@@ -12,17 +14,22 @@ import {
   type EvaluacionPuestoConfig,
   type EvaluacionPuestoConfigDetalle,
   type EvaluacionRespuesta,
+  type EstadoDefinicionNineBox,
   type MotivoDescarte,
   type MotivoDescarteCatalogItem,
+  type NineBoxConfigInstrumento,
+  type NineBoxConfiguracion,
   type OportunidadConRuta,
   type OportunidadInterna,
   type PadronColaborador,
   type PadronColaboradorConCompensacion,
   type PadronCompensacion,
   type PdiSeguimiento,
+  type PerfilObjetivoCompetencia,
   type PlanDesarrolloConColaborador,
   type PostulacionDetalle,
   type PostulacionesWorkspaceData,
+  type ProgramaTalento,
   type ResultadoTalento,
   type ResultadoTalentoAuditoria,
   type ResultadoTalentoConColaborador,
@@ -1564,5 +1571,236 @@ export async function getOportunidadesParaColaborador(
       oportunidadesCompatibles: [],
       portalRecepcionHabilitado: false,
     };
+  }
+}
+
+// =============================================================================
+// Configuración Metodológica Nine Box v2 (Etapa 3)
+// =============================================================================
+
+export interface DimensionBancoSugerencia {
+  instrumento_id: string;
+  dimension_normalizada: string | null;
+  dimension_label: string | null;
+  subdimension_normalizada: string | null;
+}
+
+export interface NineBoxEstadoProgramaResumen {
+  programa_id: string;
+  codigo: string;
+  nombre: string;
+  estado_programa: string;
+  version: number | null;
+  estado_definicion: EstadoDefinicionNineBox | null;
+}
+
+export interface NineBoxConfigWorkspaceData {
+  programas: ProgramaTalento[];
+  instrumentos: EvaluacionInstrumento[];
+  configuraciones: NineBoxConfiguracion[];
+  configInstrumentos: NineBoxConfigInstrumento[];
+  snapshotsPorConfig: Record<string, number>;
+  snapshotsCicloAbiertoPorConfig: Record<string, number>;
+  competencias: CompetenciaMaestra[];
+  mapeos: CompetenciaDimensionMapeo[];
+  perfilesObjetivo: PerfilObjetivoCompetencia[];
+  preguntasBancoCount: number;
+  dimensionesSugeridas: DimensionBancoSugerencia[];
+  usuariosMapa: Record<string, string>;
+}
+
+/**
+ * Resumen de solo lectura del estado/versión metodológica por programa.
+ * No expone borradores, pesos ni reglas; evaluador solo lee programas activos.
+ */
+export async function getNineBoxEstadoResumen(
+  rol: RolUsuario,
+): Promise<NineBoxEstadoProgramaResumen[]> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const { data: progs } = await supabase
+      .from("programas_talento")
+      .select("id, codigo, nombre, estado")
+      .order("estado", { ascending: true })
+      .order("codigo", { ascending: true });
+
+    const programas = progs ?? [];
+    if (programas.length === 0) return [];
+
+    // evaluador no tiene permiso SELECT sobre nine_box_configuraciones
+    if (rol === "evaluador") {
+      return programas.map((p) => ({
+        programa_id: p.id,
+        codigo: p.codigo,
+        nombre: p.nombre,
+        estado_programa: p.estado,
+        version: null,
+        estado_definicion: null,
+      }));
+    }
+
+    const { data: cfgs } = await supabase
+      .from("nine_box_configuraciones")
+      .select("programa_id, version, estado_definicion")
+      .order("version", { ascending: false });
+
+    const elegidaPorProg = new Map<
+      string,
+      { version: number; estado_definicion: EstadoDefinicionNineBox }
+    >();
+    for (const c of cfgs ?? []) {
+      const prev = elegidaPorProg.get(c.programa_id);
+      if (!prev) {
+        elegidaPorProg.set(c.programa_id, {
+          version: Number(c.version),
+          estado_definicion: c.estado_definicion as EstadoDefinicionNineBox,
+        });
+      } else if (
+        c.estado_definicion === "validado" &&
+        prev.estado_definicion !== "validado"
+      ) {
+        elegidaPorProg.set(c.programa_id, {
+          version: Number(c.version),
+          estado_definicion: "validado",
+        });
+      }
+    }
+
+    return programas.map((p) => {
+      const sel = elegidaPorProg.get(p.id);
+      return {
+        programa_id: p.id,
+        codigo: p.codigo,
+        nombre: p.nombre,
+        estado_programa: p.estado,
+        version: sel?.version ?? null,
+        estado_definicion: sel?.estado_definicion ?? null,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Carga completa del espacio de Configuración Metodológica Nine Box (solo admin).
+ * Verifica rol admin antes de consultar configuraciones editables.
+ */
+export async function getNineBoxConfigWorkspace(): Promise<NineBoxConfigWorkspaceData | null> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
+
+    const { data: me } = await supabase
+      .from("usuarios_sistema")
+      .select("rol, activo")
+      .eq("auth_user_id", user.id)
+      .maybeSingle();
+
+    if (!me?.activo || me.rol !== "admin") {
+      return null;
+    }
+
+    const [
+      progsRes,
+      instRes,
+      cfgsRes,
+      cfgInstRes,
+      snapsRes,
+      compRes,
+      mapRes,
+      perfRes,
+      pregRes,
+      usersRes,
+    ] = await Promise.all([
+      supabase
+        .from("programas_talento")
+        .select("*")
+        .order("estado", { ascending: true })
+        .order("codigo", { ascending: true }),
+      supabase
+        .from("evaluaciones_instrumentos")
+        .select("*")
+        .order("orden_base", { ascending: true })
+        .order("codigo", { ascending: true }),
+      supabase
+        .from("nine_box_configuraciones")
+        .select("*")
+        .order("version", { ascending: false }),
+      supabase.from("nine_box_config_instrumentos").select("*"),
+      supabase
+        .from("nine_box_snapshots")
+        .select("configuracion_id, ciclo:evaluacion_ciclos (estado)"),
+      supabase
+        .from("competencias_maestras")
+        .select("*")
+        .order("codigo", { ascending: true }),
+      supabase.from("competencias_dimension_mapeo").select("*"),
+      supabase.from("perfiles_objetivo_competencias").select("*"),
+      supabase
+        .from("evaluaciones_preguntas")
+        .select("instrumento_id, dimension, dimension_normalizada, subdimension")
+        .eq("estado", "ACTIVA"),
+      supabase.from("usuarios_sistema").select("id, nombre_completo, email"),
+    ]);
+
+    const snapshotsPorConfig: Record<string, number> = {};
+    const snapshotsCicloAbiertoPorConfig: Record<string, number> = {};
+    for (const s of snapsRes.data ?? []) {
+      const cfgId = String(s.configuracion_id);
+      snapshotsPorConfig[cfgId] = (snapshotsPorConfig[cfgId] ?? 0) + 1;
+      const cicloObj = Array.isArray(s.ciclo) ? s.ciclo[0] : s.ciclo;
+      if (cicloObj?.estado === "abierto") {
+        snapshotsCicloAbiertoPorConfig[cfgId] =
+          (snapshotsCicloAbiertoPorConfig[cfgId] ?? 0) + 1;
+      }
+    }
+
+    const pregRows = pregRes.data ?? [];
+    const seenDims = new Set<string>();
+    const dimensionesSugeridas: DimensionBancoSugerencia[] = [];
+    for (const pr of pregRows) {
+      const dimNorm = (pr.dimension_normalizada as string | null) ?? null;
+      const subNorm = pr.subdimension
+        ? String(pr.subdimension).trim().toUpperCase()
+        : null;
+      const key = `${pr.instrumento_id}|${dimNorm ?? "__NULL__"}|${subNorm ?? "__NULL__"}`;
+      if (seenDims.has(key)) continue;
+      seenDims.add(key);
+      dimensionesSugeridas.push({
+        instrumento_id: String(pr.instrumento_id),
+        dimension_normalizada: dimNorm,
+        dimension_label: (pr.dimension as string | null) ?? dimNorm,
+        subdimension_normalizada: subNorm,
+      });
+    }
+
+    const usuariosMapa: Record<string, string> = {};
+    for (const u of usersRes.data ?? []) {
+      usuariosMapa[String(u.id)] =
+        String(u.nombre_completo ?? "").trim() || String(u.email ?? "");
+    }
+
+    return {
+      programas: (progsRes.data ?? []) as ProgramaTalento[],
+      instrumentos: (instRes.data ?? []) as EvaluacionInstrumento[],
+      configuraciones: (cfgsRes.data ?? []) as NineBoxConfiguracion[],
+      configInstrumentos: (cfgInstRes.data ?? []) as NineBoxConfigInstrumento[],
+      snapshotsPorConfig,
+      snapshotsCicloAbiertoPorConfig,
+      competencias: (compRes.data ?? []) as CompetenciaMaestra[],
+      mapeos: (mapRes.data ?? []) as CompetenciaDimensionMapeo[],
+      perfilesObjetivo: (perfRes.data ?? []) as PerfilObjetivoCompetencia[],
+      preguntasBancoCount: pregRows.length,
+      dimensionesSugeridas,
+      usuariosMapa,
+    };
+  } catch {
+    return null;
   }
 }

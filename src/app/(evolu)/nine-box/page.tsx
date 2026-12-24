@@ -1,12 +1,15 @@
 import { Suspense } from "react";
 import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
 import { checkModuleAccess } from "@/lib/auth";
-import { getResultadosTalento } from "@/lib/supabase/queries";
+import {
+  getResultadosTalento,
+  getResultadosTalentoAuditoria,
+} from "@/lib/supabase/queries";
 import { NineBoxClient } from "./nine-box-client";
 
 async function NineBoxData() {
   const access = await checkModuleAccess(["admin", "desarrollador"]);
-  if (!access.allowed) {
+  if (!access.allowed || !access.rol) {
     return (
       <RoleRestrictedNotice
         title="Módulo Nine Box restringido"
@@ -15,15 +18,23 @@ async function NineBoxData() {
     );
   }
 
-  const rows = await getResultadosTalento();
+  const [rows, auditoria] = await Promise.all([
+    getResultadosTalento(),
+    getResultadosTalentoAuditoria(),
+  ]);
+
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Gestión de Talento"
         title="Nine Box"
-        description="Audita la calidad de datos y calibra potencial, desempeño y Readiness antes del comité."
+        description="Audita la calidad de datos, visualiza la matriz 3×3 y calibra potencial, desempeño, Readiness y brechas con trazabilidad."
       />
-      <NineBoxClient initialRows={rows} />
+      <NineBoxClient
+        initialRows={rows}
+        auditoria={auditoria}
+        rol={access.rol}
+      />
     </div>
   );
 }

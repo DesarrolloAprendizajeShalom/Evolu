@@ -4,6 +4,10 @@ import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { checkModuleAccess } from "@/lib/auth";
 import { normalizeDni } from "@/lib/auth-identifiers";
+import {
+  programarEvaluacionesDesdeMatriz,
+  resolverEncargadoParaColaborador,
+} from "@/lib/evaluaciones/programacion";
 import type {
   EstadoExpediente,
   EtapaPostulacion,
@@ -118,9 +122,11 @@ export async function revisarPostulacionAction(
         codigo_expediente,
         oportunidad_id,
         colaborador_id,
+        agencia_snapshot,
         encargado_asignado_id,
         detalle_validacion_auto,
-        oportunidad:oportunidades_internas (puesto_objetivo)
+        oportunidad:oportunidades_internas (puesto_objetivo),
+        colaborador:padron_colaboradores (encargado_id, agencia_sede)
       `,
       )
       .eq("id", postulacionId)
@@ -130,20 +136,23 @@ export async function revisarPostulacionAction(
       return { ok: false, error: "No se encontró la postulación." };
     }
 
-    if (decision === "aprobar") {
-      const oportunidadData = Array.isArray(postulacion.oportunidad)
-        ? postulacion.oportunidad[0]
-        : postulacion.oportunidad;
-      const targetPuesto = String(
-        oportunidadData?.puesto_objetivo ??
-          (postulacion.detalle_validacion_auto as Record<string, unknown>)
-            ?.puesto_objetivo ??
-          "",
-      )
-        .trim()
-        .toUpperCase();
+    const oportunidadData = Array.isArray(postulacion.oportunidad)
+      ? postulacion.oportunidad[0]
+      : postulacion.oportunidad;
+    const colaboradorData = Array.isArray(postulacion.colaborador)
+      ? postulacion.colaborador[0]
+      : postulacion.colaborador;
+    const targetPuesto = String(
+      oportunidadData?.puesto_objetivo ??
+        (postulacion.detalle_validacion_auto as Record<string, unknown>)
+          ?.puesto_objetivo ??
+        "",
+    ).trim();
 
-      if (targetPuesto) {
+    if (decision === "aprobar") {
+      const targetPuestoUpper = targetPuesto.toUpperCase();
+
+      if (targetPuestoUpper) {
         const { data: existentes } = await supabase
           .from("postulaciones")
           .select(
@@ -171,7 +180,7 @@ export async function revisarPostulacionAction(
           )
             .trim()
             .toUpperCase();
-          return otherPuesto === targetPuesto;
+          return otherPuesto === targetPuestoUpper;
         });
 
         if (duplicado) {
@@ -191,11 +200,21 @@ export async function revisarPostulacionAction(
         ? postulacion.codigo_expediente || generateCodigoExpediente()
         : postulacion.codigo_expediente;
 
+    const agenciaSnapshot =
+      postulacion.agencia_snapshot ?? colaboradorData?.agencia_sede ?? null;
+    const encargadoId = await resolverEncargadoParaColaborador(supabase, {
+      encargadoId:
+        postulacion.encargado_asignado_id ?? colaboradorData?.encargado_id,
+      agenciaSede: agenciaSnapshot,
+    });
+
     const updatePayload =
       decision === "aprobar"
         ? {
             estado: "aprobada",
             codigo_expediente: codigoExpediente,
+            agencia_snapshot: agenciaSnapshot,
+            encargado_asignado_id: encargadoId,
             etapa_actual: "evaluaciones",
             estado_expediente: "activa",
             motivo_descarte: null,
@@ -220,45 +239,30 @@ export async function revisarPostulacionAction(
       return { ok: false, error: updateErr.message };
     }
 
-    // Al aprobar, habilitar automáticamente los 6 instrumentos activos EVA-001..EVA-006
+    let programadasInfo = "";
     if (decision === "aprobar") {
-      const { data: instrumentos } = await supabase
-        .from("evaluaciones_instrumentos")
-        .select("id, codigo")
-        .eq("activo", true);
-
-      if (instrumentos && instrumentos.length > 0) {
-        const limiteIso = new Date(
-          Date.now() + 7 * 24 * 60 * 60 * 1000,
-        ).toISOString();
-
-        const rowsToInsert = instrumentos.map((inst) => ({
-          postulacion_id: postulacion.id,
-          colaborador_id: postulacion.colaborador_id,
-          instrumento_id: inst.id,
-          evaluador_id:
-            inst.codigo === "EVA-003"
-              ? postulacion.encargado_asignado_id
-              : null,
-          estado: "pendiente",
-          fecha_inicio_habilitacion: nowIso,
-          fecha_limite: limiteIso,
-        }));
-
-        await supabase.from("evaluaciones_asignaciones").upsert(rowsToInsert, {
-          onConflict: "postulacion_id,instrumento_id",
-          ignoreDuplicates: true,
-        });
-      }
+      const prog = await programarEvaluacionesDesdeMatriz(supabase, {
+        postulacionId: postulacion.id,
+        colaboradorId: postulacion.colaborador_id,
+        encargadoId,
+        puestoObjetivo: targetPuesto,
+        nowIso,
+      });
+      programadasInfo = ` ${prog.insertadas} evaluación(es) programada(s) desde ${
+        prog.fuente === "matriz"
+          ? "la matriz del puesto destino"
+          : "el catálogo base activo"
+      }.`;
     }
 
     revalidatePostulacionesRoutes();
+    revalidatePath("/mis-evaluaciones");
 
     return {
       ok: true,
       message:
         decision === "aprobar"
-          ? `Solicitud ${postulacion.codigo_solicitud} aprobada (${codigoExpediente}). Evaluaciones EVA-001 a EVA-006 habilitadas.`
+          ? `Solicitud ${postulacion.codigo_solicitud} aprobada (${codigoExpediente}).${programadasInfo}`
           : `Solicitud ${postulacion.codigo_solicitud} rechazada y registrada en el historial.`,
     };
   } catch (err) {
@@ -358,19 +362,10 @@ export async function crearPostulacionManualAction(input: {
       puestoObjetivo = op.puesto_objetivo;
     }
 
-    // Detectar encargado de agencia si el colaborador no tiene encargado_id directo
-    let encargadoId = colaborador.encargado_id;
-    if (!encargadoId && colaborador.agencia_sede) {
-      const { data: ev } = await supabase
-        .from("usuarios_sistema")
-        .select("id")
-        .eq("rol", "evaluador")
-        .eq("activo", true)
-        .ilike("agencia_sede", colaborador.agencia_sede)
-        .limit(1)
-        .maybeSingle();
-      encargadoId = ev?.id ?? null;
-    }
+    const encargadoId = await resolverEncargadoParaColaborador(supabase, {
+      encargadoId: colaborador.encargado_id,
+      agenciaSede: colaborador.agencia_sede,
+    });
 
     const nowIso = new Date().toISOString();
     const codigoSolicitud = generateCodigoSolicitud();
@@ -410,37 +405,23 @@ export async function crearPostulacionManualAction(input: {
       };
     }
 
+    let msgExtra = "";
     if (input.habilitarEvaluaciones) {
-      const { data: instrumentos } = await supabase
-        .from("evaluaciones_instrumentos")
-        .select("id, codigo")
-        .eq("activo", true);
-
-      if (instrumentos && instrumentos.length > 0) {
-        const limiteIso = new Date(
-          Date.now() + 7 * 24 * 60 * 60 * 1000,
-        ).toISOString();
-        const rowsToInsert = instrumentos.map((inst) => ({
-          postulacion_id: created.id,
-          colaborador_id: colaborador.id,
-          instrumento_id: inst.id,
-          evaluador_id: inst.codigo === "EVA-003" ? encargadoId : null,
-          estado: "pendiente",
-          fecha_inicio_habilitacion: nowIso,
-          fecha_limite: limiteIso,
-        }));
-
-        await supabase.from("evaluaciones_asignaciones").upsert(rowsToInsert, {
-          onConflict: "postulacion_id,instrumento_id",
-          ignoreDuplicates: true,
-        });
-      }
+      const prog = await programarEvaluacionesDesdeMatriz(supabase, {
+        postulacionId: created.id,
+        colaboradorId: colaborador.id,
+        encargadoId,
+        puestoObjetivo,
+        nowIso,
+      });
+      msgExtra = ` Se programaron ${prog.insertadas} evaluación(es).`;
     }
 
     revalidatePostulacionesRoutes();
+    revalidatePath("/mis-evaluaciones");
     return {
       ok: true,
-      message: `Expediente ${codigoExpediente} creado para ${colaborador.nombres_apellidos}.`,
+      message: `Expediente ${codigoExpediente} creado para ${colaborador.nombres_apellidos}.${msgExtra}`,
     };
   } catch (err) {
     return {
@@ -466,25 +447,40 @@ export async function sincronizarExpedientesAction(): Promise<PostulacionActionR
       .eq("estado", "pendiente")
       .lt("fecha_limite", nowIso);
 
-    // 2. Recalcular avance_pct y prioridad en expedientes aprobados no anulados
-    const [{ data: postulaciones }, { data: asignaciones }, { data: insts }] =
-      await Promise.all([
-        supabase
-          .from("postulaciones")
-          .select(
-            "id, etapa_actual, estado_expediente, es_historico_sin_convocatoria, avance_pct, prioridad",
-          )
-          .eq("estado", "aprobada"),
-        supabase
-          .from("evaluaciones_asignaciones")
-          .select("postulacion_id, estado"),
-        supabase
-          .from("evaluaciones_instrumentos")
-          .select("id")
-          .eq("activo", true),
-      ]);
+    // 2. Recalcular avance_pct y prioridad usando la matriz del puesto destino
+    const [
+      { data: postulaciones },
+      { data: asignaciones },
+      { data: insts },
+      { data: puestoCfgs },
+    ] = await Promise.all([
+      supabase
+        .from("postulaciones")
+        .select(
+          "id, etapa_actual, estado_expediente, es_historico_sin_convocatoria, avance_pct, prioridad, detalle_validacion_auto, oportunidad:oportunidades_internas (puesto_objetivo)",
+        )
+        .eq("estado", "aprobada"),
+      supabase
+        .from("evaluaciones_asignaciones")
+        .select("postulacion_id, estado"),
+      supabase
+        .from("evaluaciones_instrumentos")
+        .select("id")
+        .eq("activo", true),
+      supabase
+        .from("evaluaciones_puesto_config")
+        .select("puesto_objetivo_norm")
+        .eq("activa", true)
+        .eq("obligatoria", true),
+    ]);
 
-    const totalInstrumentos = Math.max(1, insts?.length ?? 6);
+    const fallbackTotal = Math.max(1, insts?.length ?? 6);
+    const matrixCountByPuesto = new Map<string, number>();
+    for (const c of puestoCfgs ?? []) {
+      const k = String(c.puesto_objetivo_norm ?? "").trim().toUpperCase();
+      if (k) matrixCountByPuesto.set(k, (matrixCountByPuesto.get(k) ?? 0) + 1);
+    }
+
     const byPost = new Map<
       string,
       { total: number; completadas: number; vencidas: number }
@@ -508,6 +504,25 @@ export async function sincronizarExpedientesAction(): Promise<PostulacionActionR
       if (p.estado_expediente === "anulada" || p.etapa_actual === "anulada") {
         continue;
       }
+      const opObj = Array.isArray(p.oportunidad)
+        ? p.oportunidad[0]
+        : p.oportunidad;
+      const pNorm = String(
+        opObj?.puesto_objetivo ??
+          (p.detalle_validacion_auto as Record<string, unknown>)
+            ?.puesto_objetivo ??
+          "",
+      )
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .toUpperCase();
+      const totalInstrumentos = Math.max(
+        1,
+        matrixCountByPuesto.get(pNorm) ?? fallbackTotal,
+      );
+
       const stat = byPost.get(p.id) ?? {
         total: 0,
         completadas: 0,
@@ -574,7 +589,9 @@ export async function gestionarExpedienteAction(input: {
 
     const { data: postulacion } = await supabase
       .from("postulaciones")
-      .select("id, colaborador_id, encargado_asignado_id")
+      .select(
+        "id, colaborador_id, agencia_snapshot, encargado_asignado_id, detalle_validacion_auto, oportunidad:oportunidades_internas (puesto_objetivo)",
+      )
       .eq("id", input.id)
       .single();
 
@@ -597,37 +614,31 @@ export async function gestionarExpedienteAction(input: {
     }
 
     if (input.asignarFaltantes) {
-      const { data: instrumentos } = await supabase
-        .from("evaluaciones_instrumentos")
-        .select("id, codigo")
-        .eq("activo", true);
+      const opObj = Array.isArray(postulacion.oportunidad)
+        ? postulacion.oportunidad[0]
+        : postulacion.oportunidad;
+      const puestoObjetivo = String(
+        opObj?.puesto_objetivo ??
+          (postulacion.detalle_validacion_auto as Record<string, unknown>)
+            ?.puesto_objetivo ??
+          "",
+      ).trim();
 
-      if (instrumentos && instrumentos.length > 0) {
-        const nowIso = new Date().toISOString();
-        const limiteIso = new Date(
-          Date.now() + 7 * 24 * 60 * 60 * 1000,
-        ).toISOString();
-        const rowsToInsert = instrumentos.map((inst) => ({
-          postulacion_id: postulacion.id,
-          colaborador_id: postulacion.colaborador_id,
-          instrumento_id: inst.id,
-          evaluador_id:
-            inst.codigo === "EVA-003"
-              ? postulacion.encargado_asignado_id
-              : null,
-          estado: "pendiente",
-          fecha_inicio_habilitacion: nowIso,
-          fecha_limite: limiteIso,
-        }));
+      const encargadoId = await resolverEncargadoParaColaborador(supabase, {
+        encargadoId: postulacion.encargado_asignado_id,
+        agenciaSede: postulacion.agencia_snapshot,
+      });
 
-        await supabase.from("evaluaciones_asignaciones").upsert(rowsToInsert, {
-          onConflict: "postulacion_id,instrumento_id",
-          ignoreDuplicates: true,
-        });
-      }
+      await programarEvaluacionesDesdeMatriz(supabase, {
+        postulacionId: postulacion.id,
+        colaboradorId: postulacion.colaborador_id,
+        encargadoId,
+        puestoObjetivo,
+      });
     }
 
     revalidatePostulacionesRoutes();
+    revalidatePath("/mis-evaluaciones");
     return { ok: true, message: "Expediente actualizado correctamente." };
   } catch (err) {
     return {
@@ -636,6 +647,59 @@ export async function gestionarExpedienteAction(input: {
         err instanceof Error
           ? err.message
           : "No se pudo actualizar el expediente.",
+    };
+  }
+}
+
+export async function actualizarFechaLimiteAsignacionAction(input: {
+  asignacionId: string;
+  fechaLimite: string;
+}): Promise<PostulacionActionResult> {
+  try {
+    await assertStaff(["admin", "desarrollador"]);
+    const dateStr = input.fechaLimite.trim();
+    if (!dateStr) {
+      return { ok: false, error: "Selecciona una fecha límite válida." };
+    }
+    const parsed = new Date(`${dateStr}T23:59:59-05:00`);
+    if (Number.isNaN(parsed.getTime())) {
+      return { ok: false, error: "Formato de fecha no válido." };
+    }
+
+    const supabase = await createClient();
+    const { data: current } = await supabase
+      .from("evaluaciones_asignaciones")
+      .select("estado")
+      .eq("id", input.asignacionId)
+      .maybeSingle();
+
+    const nextEstado =
+      current?.estado === "vencida" && parsed.getTime() > Date.now()
+        ? "pendiente"
+        : current?.estado;
+
+    const { error } = await supabase
+      .from("evaluaciones_asignaciones")
+      .update({
+        fecha_limite: parsed.toISOString(),
+        ...(nextEstado ? { estado: nextEstado } : {}),
+      })
+      .eq("id", input.asignacionId);
+
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+
+    revalidatePostulacionesRoutes();
+    revalidatePath("/mis-evaluaciones");
+    return { ok: true, message: "Plazo de evaluación actualizado." };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : "No se pudo actualizar la fecha límite.",
     };
   }
 }

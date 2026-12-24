@@ -7,6 +7,8 @@ import { AlertTriangleIcon } from "@/components/icons";
 import type {
   EvaluacionAsignacion,
   EvaluacionInstrumento,
+  EvaluacionPuestoConfig,
+  PlazosYAlertasData,
   PostulacionDetalle,
 } from "@/lib/supabase/database.types";
 import {
@@ -21,6 +23,8 @@ import {
 export function TabAlertasSeguimiento({
   postulaciones,
   instrumentos,
+  puestoConfigs,
+  plazosYAlertas,
   asignaciones,
   referenceNowMs,
   onAbrirFichaDA,
@@ -28,6 +32,8 @@ export function TabAlertasSeguimiento({
 }: {
   postulaciones: PostulacionDetalle[];
   instrumentos: EvaluacionInstrumento[];
+  puestoConfigs: EvaluacionPuestoConfig[];
+  plazosYAlertas: PlazosYAlertasData;
   asignaciones: EvaluacionAsignacion[];
   referenceNowMs: number;
   onAbrirFichaDA: (row: PostulacionDetalle) => void;
@@ -66,16 +72,22 @@ export function TabAlertasSeguimiento({
       )
       .map((exp) => ({
         expediente: exp,
-        evalSummary: computeEvalSummary(exp.id, asignaciones, instrumentos),
+        evalSummary: computeEvalSummary(
+          exp.id,
+          asignaciones,
+          instrumentos,
+          getPuestoObjetivo(exp),
+          puestoConfigs,
+        ),
         dias: getDiasTranscurridos(exp.updated_at, referenceNowMs),
       }))
       .filter(
         (item) =>
           item.evalSummary.vencidas > 0 ||
           item.evalSummary.sinAsignar > 0 ||
-          item.dias >= 7,
+          item.dias >= plazosYAlertas.dias_respuesta_default,
       );
-  }, [postulaciones, asignaciones, instrumentos, referenceNowMs]);
+  }, [postulaciones, asignaciones, instrumentos, puestoConfigs, plazosYAlertas, referenceNowMs]);
 
   return (
     <div className="space-y-5">
@@ -177,6 +189,15 @@ export function TabAlertasSeguimiento({
                     sol.created_at,
                     referenceNowMs,
                   );
+                  const horas = Math.max(
+                    0,
+                    Math.floor(
+                      (referenceNowMs - new Date(sol.created_at).getTime()) /
+                        3600000,
+                    ),
+                  );
+                  const superaUmbral =
+                    horas >= plazosYAlertas.alerta_solicitud_horas;
                   const supera7Dias = dias >= 7;
 
                   return (
@@ -202,6 +223,10 @@ export function TabAlertasSeguimiento({
                         {supera7Dias ? (
                           <span className="rounded-full bg-[#E81C23]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#E81C23]">
                             7 días o más ({dias}d)
+                          </span>
+                        ) : superaUmbral ? (
+                          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                            Más de {plazosYAlertas.alerta_solicitud_horas} h ({horas} h)
                           </span>
                         ) : (
                           <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">

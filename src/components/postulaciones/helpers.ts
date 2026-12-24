@@ -1,8 +1,10 @@
 import type {
   EvaluacionAsignacion,
   EvaluacionInstrumento,
+  EvaluacionPuestoConfig,
   PostulacionDetalle,
 } from "@/lib/supabase/database.types";
+import { normalizarTextoClave } from "@/lib/evaluaciones/dimensions";
 
 export function maskDni(dni?: string | null): string {
   const clean = (dni ?? "").trim();
@@ -110,12 +112,24 @@ export function computeEvalSummary(
   postulacionId: string,
   asignaciones: EvaluacionAsignacion[],
   instrumentos: EvaluacionInstrumento[],
+  puestoObjetivo?: string,
+  puestoConfigs?: EvaluacionPuestoConfig[],
 ): EvalSummary {
-  const totalObligatorias = Math.max(
-    6,
-    instrumentos.filter((i) => i.activo).length || 6,
-  );
+  let matrixCount = 0;
+  if (puestoObjetivo && puestoConfigs && puestoConfigs.length > 0) {
+    const pNorm = normalizarTextoClave(puestoObjetivo);
+    matrixCount = puestoConfigs.filter(
+      (c) => c.activa && c.obligatoria && c.puesto_objetivo_norm === pNorm,
+    ).length;
+  }
+  const fallbackTotal = instrumentos.filter((i) => i.activo).length;
   const mine = asignaciones.filter((a) => a.postulacion_id === postulacionId);
+  const totalObligatorias =
+    matrixCount > 0
+      ? matrixCount
+      : mine.length > 0
+        ? mine.length
+        : Math.max(1, fallbackTotal);
   const completadas = mine.filter((a) => a.estado === "completada").length;
   const pendientes = mine.filter((a) => a.estado === "pendiente").length;
   const vencidas = mine.filter((a) => a.estado === "vencida").length;

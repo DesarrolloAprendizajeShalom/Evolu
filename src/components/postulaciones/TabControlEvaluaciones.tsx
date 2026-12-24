@@ -11,6 +11,7 @@ import {
   type EtapaPostulacion,
   type EvaluacionAsignacion,
   type EvaluacionInstrumento,
+  type EvaluacionPuestoConfig,
   type OportunidadInterna,
   type PostulacionDetalle,
   type ResultadoTalento,
@@ -55,6 +56,7 @@ export function TabControlEvaluaciones({
   postulaciones,
   oportunidades,
   instrumentos,
+  puestoConfigs,
   asignaciones,
   resultadosTalento,
   soloPendientesInicial,
@@ -65,6 +67,7 @@ export function TabControlEvaluaciones({
   postulaciones: PostulacionDetalle[];
   oportunidades: OportunidadInterna[];
   instrumentos: EvaluacionInstrumento[];
+  puestoConfigs: EvaluacionPuestoConfig[];
   asignaciones: EvaluacionAsignacion[];
   resultadosTalento: ResultadoTalento[];
   soloPendientesInicial: boolean;
@@ -98,11 +101,17 @@ export function TabControlEvaluaciones({
 
   const enriched = useMemo(() => {
     return expedientes.map((row) => {
-      const summary = computeEvalSummary(row.id, asignaciones, instrumentos);
+      const summary = computeEvalSummary(
+        row.id,
+        asignaciones,
+        instrumentos,
+        getPuestoObjetivo(row),
+        puestoConfigs,
+      );
       const prioridad = resolvePrioridad(row, summary);
       return { row, summary, prioridad };
     });
-  }, [expedientes, asignaciones, instrumentos]);
+  }, [expedientes, asignaciones, instrumentos, puestoConfigs]);
 
   const kpis = useMemo(() => {
     const conConvocatoria = enriched.filter(
@@ -241,8 +250,8 @@ export function TabControlEvaluaciones({
             Control operativo de postulaciones
           </h2>
           <p className="text-xs text-[#3F3F3F]/75">
-            Supervisa la cobertura de las 6 evaluaciones obligatorias (`EVA-001`
-            a `EVA-006`) y expedientes que requieren atención.
+            Supervisa la cobertura de las evaluaciones obligatorias definidas
+            por puesto destino y los expedientes que requieren atención.
           </p>
         </div>
 

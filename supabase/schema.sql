@@ -1003,3 +1003,13 @@ CREATE POLICY "rutas_select_by_role"
 -- responsable_convocatoria, descripcion_general, objetivo_proposito,
 -- funciones_principales, perfil_experiencia, jornada_turno, beneficios_desarrollo
 -- y amplía estado a ('borrador', 'abierta', 'cerrada') con default 'borrador'.
+
+-- =============================================================================
+-- 10. EVOLUCIÓN v7 (FASE 1): BANCO DE EVALUACIONES, MATRIZ POR PUESTO,
+--     RESPUESTAS, REGLAS DE CALIFICACIÓN, AUDITORÍA NINE BOX Y PDI 70/20/10
+-- =============================================================================
+-- Ver migración completa en supabase/migrations/fase1_evaluaciones_core.sql
+-- Amplía evaluaciones_instrumentos (EVA-007+, EVA-008+), evaluaciones_asignaciones
+-- y planes_desarrollo/resultados_talento; crea evaluaciones_preguntas,
+-- evaluaciones_alternativas, evaluaciones_puesto_config, evaluaciones_respuestas,
+-- evaluaciones_import_logs, resultados_talento_auditoria y pdi_seguimientos.

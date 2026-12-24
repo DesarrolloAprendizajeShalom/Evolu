@@ -1,7 +1,10 @@
 import { Suspense } from "react";
 import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
 import { checkModuleAccess } from "@/lib/auth";
-import { getPlanesDesarrollo } from "@/lib/supabase/queries";
+import {
+  getPlanesDesarrollo,
+  getResultadosTalento,
+} from "@/lib/supabase/queries";
 import { DesarrolloClient } from "./desarrollo-client";
 
 async function DesarrolloData() {
@@ -15,24 +18,28 @@ async function DesarrolloData() {
     );
   }
 
-  const planes = await getPlanesDesarrollo();
+  const [planes, resultados] = await Promise.all([
+    getPlanesDesarrollo(),
+    getResultadosTalento(),
+  ]);
+
+  const candidatosBrecha = resultados.filter(
+    (r) =>
+      r.brecha === "moderada" ||
+      r.brecha === "critica" ||
+      r.readiness === "ready_soon" ||
+      r.readiness === "ready_later",
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Gestión de Talento"
         title="Desarrollo (PDI)"
-        description="Seguimiento integral del ciclo Diagnóstico → PDI → Seguimiento → Reevaluación."
-        actions={
-          <button
-            type="button"
-            className="rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349]"
-          >
-            + Nuevo PDI
-          </button>
-        }
+        description="Flujo completo: Diagnóstico → Plan 70/20/10 → Seguimiento → Reevaluación → Decisión / Sucesión."
       />
 
-      <DesarrolloClient planes={planes} />
+      <DesarrolloClient planes={planes} candidatosBrecha={candidatosBrecha} />
     </div>
   );
 }

@@ -1,29 +1,35 @@
 import { Suspense } from "react";
 import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
 import { checkModuleAccess } from "@/lib/auth";
-import { getInstrumentosYAsignaciones } from "@/lib/supabase/queries";
+import {
+  getBandejaAsignacionesParaRol,
+  getInstrumentosYAsignaciones,
+} from "@/lib/supabase/queries";
 import { EvaluacionesClient } from "./evaluaciones-client";
 
 async function EvaluacionesData() {
   const access = await checkModuleAccess(["admin", "desarrollador"]);
-  if (!access.allowed) {
+  if (!access.allowed || !access.rol) {
     return (
       <RoleRestrictedNotice
         title="Administración de Evaluaciones restringida"
-        description="La configuración de instrumentos EVA-001 a EVA-006 corresponde a Administración y Equipo D&A. Consulta tu bandeja en Mis evaluaciones."
+        description="La configuración de instrumentos EVA-001 a EVA-007+ corresponde a Administración y Equipo D&A. Consulta tu bandeja en Mis evaluaciones."
         fallbackHref="/mis-evaluaciones"
         fallbackLabel="Ir a Mis evaluaciones"
       />
     );
   }
 
-  const { instrumentos, asignaciones } = await getInstrumentosYAsignaciones();
+  const [{ instrumentos }, asignaciones] = await Promise.all([
+    getInstrumentosYAsignaciones(),
+    getBandejaAsignacionesParaRol(access.rol),
+  ]);
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Gestión de Talento"
         title="Evaluaciones"
-        description="Configura instrumentos, perfiles, matriz de rutas, programación y consolidado de resultados EVA-006."
+        description="Supervisa el catálogo EVA-001 a EVA-007+, entrevistas D&A, notas de evidencia y consolidado de resultados."
       />
       <EvaluacionesClient
         instrumentos={instrumentos}

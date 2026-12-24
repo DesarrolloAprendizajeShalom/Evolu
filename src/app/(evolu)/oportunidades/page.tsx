@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { BriefcaseIcon } from "@/components/icons";
 import { OportunidadesShell } from "@/components/oportunidades/OportunidadesShell";
+import { PortalPostularButton } from "@/components/oportunidades/PortalPostularButton";
 import { formatDateDDMMYYYY } from "@/components/oportunidades/helpers";
 import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
 import { getCurrentSystemProfile } from "@/lib/auth";
@@ -28,8 +29,11 @@ async function OportunidadesContent() {
   const isStaff = sysUser.rol === "admin" || sysUser.rol === "desarrollador";
 
   if (!isStaff) {
-    const { colaborador, oportunidadesCompatibles } =
-      await getOportunidadesParaColaborador(sysUser.id, sysUser.dni);
+    const {
+      colaborador,
+      oportunidadesCompatibles,
+      portalRecepcionHabilitado,
+    } = await getOportunidadesParaColaborador(sysUser.id, sysUser.dni);
 
     return (
       <div className="space-y-6">
@@ -91,14 +95,24 @@ async function OportunidadesContent() {
                         Convocatorias habilitadas para{" "}
                         {colaborador?.puesto_actual}
                       </h2>
-                      <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200 ring-inset">
-                        Postulación en desarrollo
+                      <span
+                        className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
+                          portalRecepcionHabilitado
+                            ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                            : "bg-slate-100 text-slate-600 ring-slate-200"
+                        }`}
+                      >
+                        {portalRecepcionHabilitado
+                          ? "Recepción abierta"
+                          : "Recepción pausada"}
                       </span>
                     </div>
                     <p className="mt-1 text-xs leading-5 text-[#3F3F3F]/80">
                       Estas oportunidades coinciden con tu puesto actual según
                       las rutas configuradas por Desarrollo y Aprendizaje.
-                      Próximamente habilitaremos el botón de postulación directa.
+                      {portalRecepcionHabilitado
+                        ? " Envía tu solicitud para revisión de D&A."
+                        : " Actualmente la recepción de postulaciones se encuentra pausada."}
                     </p>
                   </div>
                 </div>
@@ -119,6 +133,8 @@ async function OportunidadesContent() {
                   rutaAplicada,
                   elegibleCriterios,
                   motivosObservacion,
+                  miPostulacion,
+                  vigenteHoy,
                 }) => {
                   const hasFicha = Boolean(
                     op.descripcion_general ||
@@ -260,13 +276,26 @@ async function OportunidadesContent() {
                         ) : null}
                       </div>
 
-                      <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
                         <span className="text-xs text-slate-500">
-                          Flujo de envío en desarrollo
+                          {miPostulacion
+                            ? "Solicitud registrada"
+                            : vigenteHoy
+                              ? "Convocatoria vigente"
+                              : "Fuera de fecha"}
                         </span>
-                        <span className="inline-flex rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-[#3F3F3F]">
-                          Próximamente
-                        </span>
+                        <PortalPostularButton
+                          oportunidadId={op.id}
+                          titulo={op.titulo}
+                          puestoObjetivo={op.puesto_objetivo}
+                          codigoVacante={op.codigo_vacante}
+                          elegibleCriterios={elegibleCriterios}
+                          motivosObservacion={motivosObservacion}
+                          preguntasFiltro={op.preguntas_filtro ?? []}
+                          portalRecepcionHabilitado={portalRecepcionHabilitado}
+                          vigenteHoy={vigenteHoy}
+                          miPostulacion={miPostulacion}
+                        />
                       </div>
                     </article>
                   );

@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { ExportReportePanel } from "@/components/dashboard/ExportReportePanel";
 import {
   EmptyTableRow,
   KpiCard,
@@ -6,11 +7,16 @@ import {
   RoleRestrictedNotice,
 } from "@/components/ui/primitives";
 import { checkModuleAccess } from "@/lib/auth";
-import { getDashboardPostulacionesData } from "@/lib/supabase/queries";
+import {
+  getBandejaAsignacionesParaRol,
+  getDashboardPostulacionesData,
+  getPostulacionesDetalle,
+  getResultadosTalento,
+} from "@/lib/supabase/queries";
 
 async function DashboardPostulacionesContent() {
   const access = await checkModuleAccess(["admin", "desarrollador"]);
-  if (!access.allowed) {
+  if (!access.allowed || !access.rol) {
     return (
       <RoleRestrictedNotice
         title="Dashboard de Postulaciones restringido"
@@ -19,10 +25,19 @@ async function DashboardPostulacionesContent() {
     );
   }
 
+  const [dashboard, postulaciones, asignaciones, resultados] =
+    await Promise.all([
+      getDashboardPostulacionesData(),
+      getPostulacionesDetalle(),
+      getBandejaAsignacionesParaRol(access.rol),
+      getResultadosTalento(),
+    ]);
+
   const {
     recibidas,
     porRevisar,
     mas48Horas,
+    alertaSolicitudHoras,
     aprobadas,
     descartadas,
     promedioHoras,
@@ -32,23 +47,81 @@ async function DashboardPostulacionesContent() {
     maxDayCount,
     motivos,
     resultadosPorConvocatoria,
-  } = await getDashboardPostulacionesData();
+  } = dashboard;
+
+  const agenciasExport = Array.from(
+    new Set(
+      postulaciones
+        .map((p) => p.agencia_snapshot ?? p.colaborador?.agencia_sede ?? "")
+        .filter(Boolean),
+    ),
+  ).sort((a, b) => a.localeCompare(b, "es"));
+  const puestosExport = Array.from(
+    new Set(
+      [
+        ...postulaciones.map((p) => p.oportunidad?.puesto_objetivo ?? ""),
+        ...resultados.map((r) => r.puesto_objetivo),
+      ].filter(Boolean),
+    ),
+  ).sort((a, b) => a.localeCompare(b, "es"));
+
+  const evalsCompletadas = asignaciones.filter(
+    (a) => a.estado === "completada",
+  ).length;
+  const evalsAlertasCriticas = asignaciones.filter(
+    (a) => a.tiene_alerta_critica,
+  ).length;
+  const brechasCriticas = resultados.filter(
+    (r) => r.brecha === "critica",
+  ).length;
+  const nineBoxEstrellas = resultados.filter(
+    (r) => r.cuadrante_nine_box === "Estrella",
+  ).length;
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Administración de Desarrollo"
-        title="Dashboard de Postulaciones"
-        description="Indicadores operativos, SLA de revisión, tendencia de 14 días, motivos estandarizados y conversión por convocatoria."
-        actions={
-          <a
-            href="/api/reportes/gerencial"
-            className="inline-flex items-center gap-2 rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349]"
-          >
-            Exportar Reporte Gerencial
-          </a>
-        }
+        title="Dashboard y Reporte Gerencial"
+        description="Indicadores consolidados de convocatorias, postulantes, evaluaciones, alertas críticas, brechas y Nine Box con exportación Excel multi-hoja."
       />
+
+      <ExportReportePanel
+        convocatorias={resultadosPorConvocatoria.map((r) => ({
+          codigo: r.codigo,
+          titulo: r.titulo,
+        }))}
+        agencias={agenciasExport}
+        puestos={puestosExport}
+      />
+
+      {/* Resumen ejecutivo de Talento y Alertas */}
+      <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          compact
+          label="Evaluaciones completadas"
+          value={evalsCompletadas}
+          tone="emerald"
+        />
+        <KpiCard
+          compact
+          label="Alertas críticas EVA"
+          value={evalsAlertasCriticas}
+          tone="rose"
+        />
+        <KpiCard
+          compact
+          label="Brechas críticas Nine Box"
+          value={brechasCriticas}
+          tone="amber"
+        />
+        <KpiCard
+          compact
+          label="Cuadrante Estrella"
+          value={nineBoxEstrellas}
+          tone="blue"
+        />
+      </section>
       {/* 8 KPIs compactos */}
       <section className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
@@ -60,7 +133,7 @@ async function DashboardPostulacionesContent() {
         <KpiCard compact label="Por revisar" value={porRevisar} tone="amber" />
         <KpiCard
           compact
-          label="Más de 48 horas"
+          label={`Más de ${alertaSolicitudHoras} horas`}
           value={mas48Horas}
           tone="rose"
         />

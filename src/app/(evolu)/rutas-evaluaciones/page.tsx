@@ -1,8 +1,8 @@
 import { Suspense } from "react";
-import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
+import { RutasEvaluacionesShell } from "@/components/rutas-evaluaciones/RutasEvaluacionesShell";
+import { RoleRestrictedNotice } from "@/components/ui/primitives";
 import { checkModuleAccess } from "@/lib/auth";
-import { getCatalogoPosicionesYRutas } from "@/lib/supabase/queries";
-import { RutasClient } from "./rutas-client";
+import { getRutasEvaluacionesWorkspaceData } from "@/lib/supabase/queries";
 
 async function RutasEvaluacionesContent() {
   const access = await checkModuleAccess(["admin", "desarrollador"]);
@@ -10,24 +10,14 @@ async function RutasEvaluacionesContent() {
     return (
       <RoleRestrictedNotice
         title="Rutas y Evaluaciones restringido"
-        description="La parametrización de rutas de carrera y puestos habilitados corresponde únicamente a Administrador y Equipo D&A."
+        description="La parametrización de rutas de carrera, matriz por puesto y banco de evaluaciones corresponde únicamente a Administrador y Equipo D&A."
       />
     );
   }
 
-  const { catalogo, rutas } = await getCatalogoPosicionesYRutas();
+  const data = await getRutasEvaluacionesWorkspaceData();
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Administración de Desarrollo"
-        title="Rutas y Evaluaciones"
-        description="Explora todas las posiciones de planilla agrupadas por departamento y habilita qué puestos pueden postular a cada puesto objetivo."
-      />
-
-      <RutasClient catalogo={catalogo} rutas={rutas} rol={access.rol} />
-    </div>
-  );
+  return <RutasEvaluacionesShell data={data} rol={access.rol} />;
 }
 
 export default function RutasEvaluacionesPage() {

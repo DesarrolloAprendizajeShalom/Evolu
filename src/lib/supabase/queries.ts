@@ -3,18 +3,28 @@ import {
   MOTIVO_DESCARTE_LABELS,
   type CatalogoPosicionPadron,
   type ConfiguracionModelo,
+  type EvaluacionAlternativa,
   type EvaluacionAsignacion,
+  type EvaluacionImportLog,
   type EvaluacionInstrumento,
+  type EvaluacionPregunta,
+  type EvaluacionPreguntaConAlternativas,
+  type EvaluacionPuestoConfig,
+  type EvaluacionPuestoConfigDetalle,
+  type EvaluacionRespuesta,
   type MotivoDescarte,
+  type MotivoDescarteCatalogItem,
   type OportunidadConRuta,
   type OportunidadInterna,
   type PadronColaborador,
   type PadronColaboradorConCompensacion,
   type PadronCompensacion,
+  type PdiSeguimiento,
   type PlanDesarrolloConColaborador,
   type PostulacionDetalle,
   type PostulacionesWorkspaceData,
   type ResultadoTalento,
+  type ResultadoTalentoAuditoria,
   type ResultadoTalentoConColaborador,
   type RolUsuario,
   type RutaCarrera,
@@ -22,6 +32,17 @@ import {
   type SyncPadronLog,
   type UsuarioSistemaDetalle,
 } from "./database.types";
+import {
+  DEFAULT_PLAZOS_Y_ALERTAS,
+  DEFAULT_REGLAS_CALIFICACION,
+  parsePlazosYAlertas,
+  parseReglasCalificacion,
+  type OrdenRubrica,
+} from "@/lib/evaluaciones/config";
+import {
+  calcularMesesAntiguedad,
+  evaluarCriteriosElegibilidad,
+} from "@/lib/evaluaciones/programacion";
 import { createClient } from "./server";
 
 export const ROLE_LABELS: Record<RolUsuario, string> = {
@@ -188,11 +209,16 @@ export async function getResultadosTalento(): Promise<
         puesto_objetivo,
         potencial_pct,
         desempeno_pct,
+        riesgo_barreras_pct,
         cuadrante_nine_box,
+        cuadrante_auto,
         readiness,
+        readiness_auto,
         brecha,
+        brecha_auto,
         ajustado_manual,
         justificacion_ajuste,
+        detalle_consolidacion,
         created_at,
         updated_at,
         colaborador:padron_colaboradores (
@@ -238,37 +264,93 @@ export async function getInstrumentosYAsignaciones(): Promise<{
   }
 }
 
-export async function getPlanesDesarrollo(): Promise<
-  PlanDesarrolloConColaborador[]
+export interface AuditoriaCalibracionItem extends ResultadoTalentoAuditoria {
+  usuario?: { nombre_completo: string; email: string } | null;
+}
+
+export async function getResultadosTalentoAuditoria(): Promise<
+  AuditoriaCalibracionItem[]
 > {
   try {
     await io();
     const supabase = await createClient();
     const { data, error } = await supabase
-      .from("planes_desarrollo")
+      .from("resultados_talento_auditoria")
       .select(
-        `
-        id,
-        colaborador_id,
-        estado,
-        avance_pct,
-        fecha_inicio,
-        fecha_fin,
-        created_at,
-        updated_at,
-        colaborador:padron_colaboradores (
-          id,
-          nombres_apellidos,
-          agencia_sede,
-          puesto_actual,
-          area
-        )
-      `,
+        "*, usuario:usuarios_sistema (nombre_completo, email)",
       )
-      .order("updated_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(200);
 
     if (error || !data) return [];
-    return data as unknown as PlanDesarrolloConColaborador[];
+    return data as unknown as AuditoriaCalibracionItem[];
+  } catch {
+    return [];
+  }
+}
+
+export interface PlanDesarrolloDetalle extends PlanDesarrolloConColaborador {
+  seguimientos: PdiSeguimiento[];
+}
+
+export async function getPlanesDesarrollo(): Promise<PlanDesarrolloDetalle[]> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const [planesRes, segRes] = await Promise.all([
+      supabase
+        .from("planes_desarrollo")
+        .select(
+          `
+          id,
+          colaborador_id,
+          postulacion_id,
+          resultado_talento_id,
+          brecha_objetivo,
+          acciones_70,
+          acciones_20,
+          acciones_10,
+          estado,
+          avance_pct,
+          fecha_inicio,
+          fecha_fin,
+          reevaluacion_fecha,
+          decision_final,
+          observaciones,
+          created_at,
+          updated_at,
+          colaborador:padron_colaboradores (
+            id,
+            nombres_apellidos,
+            agencia_sede,
+            puesto_actual,
+            area
+          )
+        `,
+        )
+        .order("updated_at", { ascending: false }),
+      supabase
+        .from("pdi_seguimientos")
+        .select("*")
+        .order("fecha", { ascending: false })
+        .order("created_at", { ascending: false }),
+    ]);
+
+    if (planesRes.error || !planesRes.data) return [];
+
+    const segMap = new Map<string, PdiSeguimiento[]>();
+    for (const s of (segRes.data as PdiSeguimiento[] | null) ?? []) {
+      const list = segMap.get(s.plan_id) ?? [];
+      list.push(s);
+      segMap.set(s.plan_id, list);
+    }
+
+    return (
+      planesRes.data as unknown as PlanDesarrolloConColaborador[]
+    ).map((p) => ({
+      ...p,
+      seguimientos: segMap.get(p.id) ?? [],
+    }));
   } catch {
     return [];
   }
@@ -339,7 +421,41 @@ export async function getPostulacionesDetalle(): Promise<PostulacionDetalle[]> {
   }
 }
 
+function extractMotivosCatalog(raw: unknown): MotivoDescarteCatalogItem[] {
+  if (
+    raw &&
+    typeof raw === "object" &&
+    "items" in raw &&
+    Array.isArray((raw as { items?: unknown }).items)
+  ) {
+    const valid = ((raw as { items: unknown[] }).items ?? [])
+      .map((item) => {
+        if (
+          item &&
+          typeof item === "object" &&
+          "codigo" in item &&
+          "etiqueta" in item
+        ) {
+          return {
+            codigo: String((item as { codigo: unknown }).codigo).trim(),
+            etiqueta: String((item as { etiqueta: unknown }).etiqueta).trim(),
+          };
+        }
+        return null;
+      })
+      .filter((x): x is MotivoDescarteCatalogItem =>
+        Boolean(x && x.codigo && x.etiqueta),
+      );
+    if (valid.length > 0) return valid;
+  }
+
+  return (
+    Object.entries(MOTIVO_DESCARTE_LABELS) as [MotivoDescarte, string][]
+  ).map(([codigo, etiqueta]) => ({ codigo, etiqueta }));
+}
+
 export async function getPostulacionesWorkspaceData(): Promise<PostulacionesWorkspaceData> {
+  const defaultMotivos = extractMotivosCatalog(null);
   try {
     await io();
     const supabase = await createClient();
@@ -348,9 +464,10 @@ export async function getPostulacionesWorkspaceData(): Promise<PostulacionesWork
       postulaciones,
       opRes,
       instRes,
+      puestoCfgRes,
       asigRes,
       resTalentoRes,
-      configRes,
+      configRowsRes,
     ] = await Promise.all([
       getPostulacionesDetalle(),
       supabase
@@ -360,29 +477,45 @@ export async function getPostulacionesWorkspaceData(): Promise<PostulacionesWork
       supabase
         .from("evaluaciones_instrumentos")
         .select("*")
+        .order("orden_base", { ascending: true })
         .order("codigo", { ascending: true }),
+      supabase
+        .from("evaluaciones_puesto_config")
+        .select("*")
+        .order("puesto_objetivo", { ascending: true })
+        .order("orden", { ascending: true }),
       supabase.from("evaluaciones_asignaciones").select("*"),
       supabase.from("resultados_talento").select("*"),
       supabase
         .from("configuracion_modelo")
-        .select("valor")
-        .eq("clave", "portal_colaborador_recepcion")
-        .maybeSingle(),
+        .select("clave, valor")
+        .in("clave", [
+          "portal_colaborador_recepcion",
+          "plazos_y_alertas",
+          "motivos_descarte",
+        ]),
     ]);
 
-    const valorConfig = configRes.data?.valor as
+    const cfgMap = new Map<string, unknown>();
+    for (const row of configRowsRes.data ?? []) {
+      cfgMap.set(String(row.clave), row.valor);
+    }
+
+    const portalValor = cfgMap.get("portal_colaborador_recepcion") as
       | { habilitado?: boolean }
-      | null
       | undefined;
 
     return {
       postulaciones,
       oportunidades: (opRes.data as OportunidadInterna[] | null) ?? [],
       instrumentos: (instRes.data as EvaluacionInstrumento[] | null) ?? [],
+      puestoConfigs: (puestoCfgRes.data as EvaluacionPuestoConfig[] | null) ?? [],
       asignaciones: (asigRes.data as EvaluacionAsignacion[] | null) ?? [],
       resultadosTalento:
         (resTalentoRes.data as ResultadoTalento[] | null) ?? [],
-      portalRecepcionHabilitado: Boolean(valorConfig?.habilitado),
+      motivosDescarte: extractMotivosCatalog(cfgMap.get("motivos_descarte")),
+      plazosYAlertas: parsePlazosYAlertas(cfgMap.get("plazos_y_alertas")),
+      portalRecepcionHabilitado: Boolean(portalValor?.habilitado),
       referenceNowMs: Date.now(),
     };
   } catch {
@@ -390,8 +523,11 @@ export async function getPostulacionesWorkspaceData(): Promise<PostulacionesWork
       postulaciones: [],
       oportunidades: [],
       instrumentos: [],
+      puestoConfigs: [],
       asignaciones: [],
       resultadosTalento: [],
+      motivosDescarte: defaultMotivos,
+      plazosYAlertas: DEFAULT_PLAZOS_Y_ALERTAS,
       portalRecepcionHabilitado: false,
       referenceNowMs: Date.now(),
     };
@@ -466,6 +602,7 @@ export interface DashboardPostulacionesData {
   recibidas: number;
   porRevisar: number;
   mas48Horas: number;
+  alertaSolicitudHoras: number;
   aprobadas: number;
   descartadas: number;
   promedioHoras: number;
@@ -497,15 +634,31 @@ function getLimaDateKey(date: Date): string {
 
 export async function getDashboardPostulacionesData(): Promise<DashboardPostulacionesData> {
   await io();
-  const [postulaciones, oportunidades, { asignaciones }] = await Promise.all([
-    getPostulacionesDetalle(),
-    getOportunidadesConRutas(),
-    getInstrumentosYAsignaciones(),
-  ]);
+  const supabase = await createClient();
+  const [postulaciones, oportunidades, { asignaciones }, cfgRes] =
+    await Promise.all([
+      getPostulacionesDetalle(),
+      getOportunidadesConRutas(),
+      getInstrumentosYAsignaciones(),
+      supabase
+        .from("configuracion_modelo")
+        .select("clave, valor")
+        .in("clave", ["plazos_y_alertas", "motivos_descarte"]),
+    ]);
+
+  const cfgMap = new Map<string, unknown>();
+  for (const r of cfgRes.data ?? []) {
+    cfgMap.set(String(r.clave), r.valor);
+  }
+  const plazos = parsePlazosYAlertas(cfgMap.get("plazos_y_alertas"));
+  const motivosCatalog = extractMotivosCatalog(cfgMap.get("motivos_descarte"));
+  const motivoLabelMap = new Map(
+    motivosCatalog.map((m) => [m.codigo, m.etiqueta]),
+  );
 
   const now = new Date();
   const nowMs = now.getTime();
-  const ms48h = 48 * 60 * 60 * 1000;
+  const msAlertaHoras = plazos.alerta_solicitud_horas * 60 * 60 * 1000;
 
   const recibidas = postulaciones.length;
   const porRevisar = postulaciones.filter(
@@ -514,7 +667,7 @@ export async function getDashboardPostulacionesData(): Promise<DashboardPostulac
   const mas48Horas = postulaciones.filter(
     (p) =>
       p.estado === "pendiente_validacion" &&
-      nowMs - new Date(p.created_at).getTime() > ms48h,
+      nowMs - new Date(p.created_at).getTime() > msAlertaHoras,
   ).length;
   const aprobadas = postulaciones.filter((p) => p.estado === "aprobada").length;
   const descartadas = postulaciones.filter(
@@ -577,6 +730,7 @@ export async function getDashboardPostulacionesData(): Promise<DashboardPostulac
     .map(([codigo, cantidad]) => ({
       codigo,
       motivo:
+        motivoLabelMap.get(codigo) ??
         MOTIVO_DESCARTE_LABELS[codigo as MotivoDescarte] ??
         "Sin motivo especificado",
       cantidad,
@@ -600,6 +754,7 @@ export async function getDashboardPostulacionesData(): Promise<DashboardPostulac
     recibidas,
     porRevisar,
     mas48Horas,
+    alertaSolicitudHoras: plazos.alerta_solicitud_horas,
     aprobadas,
     descartadas,
     promedioHoras,
@@ -948,6 +1103,14 @@ export interface OportunidadColaboradorItem {
   rutaAplicada: RutaCarrera;
   elegibleCriterios: boolean;
   motivosObservacion: string[];
+  miPostulacion: {
+    id: string;
+    codigo_solicitud: string;
+    codigo_expediente: string | null;
+    estado: string;
+    etapa_actual: string;
+  } | null;
+  vigenteHoy: boolean;
 }
 
 export interface OportunidadesColaboradorResult {
@@ -967,19 +1130,287 @@ export interface OportunidadesColaboradorResult {
   > | null;
   rutasActivasParaMiPuesto: RutaCarrera[];
   oportunidadesCompatibles: OportunidadColaboradorItem[];
+  portalRecepcionHabilitado: boolean;
 }
 
-function calcularMesesAntiguedad(fechaIngreso: string | null): number | null {
-  if (!fechaIngreso) return null;
-  const parts = fechaIngreso.split("-").map((v) => Number.parseInt(v, 10));
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return null;
-  const [y, m, d] = parts;
-  const now = new Date();
-  let months = (now.getFullYear() - y) * 12 + (now.getMonth() + 1 - m);
-  if (now.getDate() < d) {
-    months -= 1;
+export interface RutasEvaluacionesWorkspaceData {
+  catalogo: CatalogoPosicionPadron[];
+  rutas: RutaCarrera[];
+  instrumentos: EvaluacionInstrumento[];
+  puestoConfigs: EvaluacionPuestoConfigDetalle[];
+  preguntas: EvaluacionPreguntaConAlternativas[];
+  configuraciones: ConfiguracionModelo[];
+  importLogs: EvaluacionImportLog[];
+}
+
+export async function getRutasEvaluacionesWorkspaceData(): Promise<RutasEvaluacionesWorkspaceData> {
+  try {
+    await io();
+    const supabase = await createClient();
+
+    const [
+      { catalogo, rutas },
+      instRes,
+      puestoCfgRes,
+      pregRes,
+      altRes,
+      cfgRes,
+      logsRes,
+    ] = await Promise.all([
+      getCatalogoPosicionesYRutas(),
+      supabase
+        .from("evaluaciones_instrumentos")
+        .select("*")
+        .order("orden_base", { ascending: true })
+        .order("codigo", { ascending: true }),
+      supabase
+        .from("evaluaciones_puesto_config")
+        .select(
+          `
+          *,
+          instrumento:evaluaciones_instrumentos (
+            id,
+            codigo,
+            nombre,
+            tipo,
+            finalidad,
+            duracion_minutos,
+            es_lectura_riesgo,
+            es_externa,
+            alerta_critica_umbral,
+            activo
+          )
+        `,
+        )
+        .order("puesto_objetivo", { ascending: true })
+        .order("orden", { ascending: true }),
+      supabase
+        .from("evaluaciones_preguntas")
+        .select("*")
+        .order("id_evaluacion", { ascending: true })
+        .order("orden", { ascending: true, nullsFirst: false })
+        .order("id_pregunta", { ascending: true }),
+      supabase
+        .from("evaluaciones_alternativas")
+        .select("*")
+        .order("orden", { ascending: true })
+        .order("id_alternativa", { ascending: true }),
+      supabase
+        .from("configuracion_modelo")
+        .select("*")
+        .order("clave", { ascending: true }),
+      supabase
+        .from("evaluaciones_import_logs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(10),
+    ]);
+
+    const altsByPreg = new Map<string, EvaluacionAlternativa[]>();
+    for (const alt of (altRes.data as EvaluacionAlternativa[] | null) ?? []) {
+      const list = altsByPreg.get(alt.pregunta_id) ?? [];
+      list.push({
+        ...alt,
+        puntaje: Number(alt.puntaje),
+      });
+      altsByPreg.set(alt.pregunta_id, list);
+    }
+
+    const preguntas: EvaluacionPreguntaConAlternativas[] = (
+      (pregRes.data as EvaluacionPregunta[] | null) ?? []
+    ).map((p) => ({
+      ...p,
+      alternativas: altsByPreg.get(p.id) ?? [],
+    }));
+
+    return {
+      catalogo,
+      rutas,
+      instrumentos: (instRes.data as EvaluacionInstrumento[] | null) ?? [],
+      puestoConfigs:
+        (puestoCfgRes.data as unknown as EvaluacionPuestoConfigDetalle[] | null) ??
+        [],
+      preguntas,
+      configuraciones: (cfgRes.data as ConfiguracionModelo[] | null) ?? [],
+      importLogs: (logsRes.data as EvaluacionImportLog[] | null) ?? [],
+    };
+  } catch {
+    return {
+      catalogo: [],
+      rutas: [],
+      instrumentos: [],
+      puestoConfigs: [],
+      preguntas: [],
+      configuraciones: [],
+      importLogs: [],
+    };
   }
-  return Math.max(0, months);
+}
+
+export interface AsignacionBandejaItem extends EvaluacionAsignacion {
+  instrumento: EvaluacionInstrumento | null;
+  colaborador: Pick<
+    PadronColaborador,
+    "id" | "dni" | "nombres_apellidos" | "agencia_sede" | "puesto_actual"
+  > | null;
+  postulacion: {
+    id: string;
+    codigo_solicitud: string;
+    codigo_expediente: string | null;
+    agencia_snapshot: string | null;
+    oportunidad: {
+      codigo_vacante: string;
+      titulo: string;
+      puesto_objetivo: string;
+    } | null;
+  } | null;
+}
+
+export async function getBandejaAsignacionesParaRol(
+  rol: RolUsuario,
+): Promise<AsignacionBandejaItem[]> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("evaluaciones_asignaciones")
+      .select(
+        `
+        *,
+        instrumento:evaluaciones_instrumentos (*),
+        colaborador:padron_colaboradores (
+          id, dni, nombres_apellidos, agencia_sede, puesto_actual
+        ),
+        postulacion:postulaciones (
+          id, codigo_solicitud, codigo_expediente, agencia_snapshot,
+          oportunidad:oportunidades_internas (
+            codigo_vacante, titulo, puesto_objetivo
+          )
+        )
+      `,
+      )
+      .order("orden_en_puesto", { ascending: true, nullsFirst: false })
+      .order("fecha_limite", { ascending: true, nullsFirst: false });
+
+    if (error || !data) return [];
+
+    const rows = data as unknown as AsignacionBandejaItem[];
+
+    if (rol === "admin" || rol === "desarrollador") {
+      return rows;
+    }
+
+    return rows.filter((row) => {
+      const effectiveRole =
+        row.responsable_rol ?? row.instrumento?.responsable_rol;
+      return effectiveRole === rol;
+    });
+  } catch {
+    return [];
+  }
+}
+
+export interface EvaluacionEjecucionData {
+  asignacion: AsignacionBandejaItem;
+  preguntas: EvaluacionPreguntaConAlternativas[];
+  respuestasGuardadas: EvaluacionRespuesta[];
+  ordenRubrica: OrdenRubrica;
+  iniciadoAt: string | null;
+  serverNowMs: number;
+}
+
+export async function getEvaluacionEjecucionData(
+  asignacionId: string,
+): Promise<EvaluacionEjecucionData | null> {
+  try {
+    await io();
+    const supabase = await createClient();
+
+    const { data: asigRaw, error: asigErr } = await supabase
+      .from("evaluaciones_asignaciones")
+      .select(
+        `
+        *,
+        instrumento:evaluaciones_instrumentos (*),
+        colaborador:padron_colaboradores (
+          id, dni, nombres_apellidos, agencia_sede, puesto_actual
+        ),
+        postulacion:postulaciones (
+          id, codigo_solicitud, codigo_expediente, agencia_snapshot,
+          oportunidad:oportunidades_internas (
+            codigo_vacante, titulo, puesto_objetivo
+          )
+        )
+      `,
+      )
+      .eq("id", asignacionId)
+      .maybeSingle();
+
+    if (asigErr || !asigRaw) return null;
+
+    const asignacion = asigRaw as unknown as AsignacionBandejaItem;
+
+    const [pregRes, altRes, respRes, reglasRes] = await Promise.all([
+      supabase
+        .from("evaluaciones_preguntas")
+        .select("*")
+        .eq("instrumento_id", asignacion.instrumento_id)
+        .eq("estado", "ACTIVA")
+        .order("orden", { ascending: true, nullsFirst: false })
+        .order("id_pregunta", { ascending: true }),
+      supabase
+        .from("evaluaciones_alternativas")
+        .select("*")
+        .eq("estado", "ACTIVA")
+        .order("orden", { ascending: true })
+        .order("id_alternativa", { ascending: true }),
+      supabase
+        .from("evaluaciones_respuestas")
+        .select("*")
+        .eq("asignacion_id", asignacion.id),
+      supabase
+        .from("configuracion_modelo")
+        .select("valor")
+        .eq("clave", "reglas_calificacion")
+        .maybeSingle(),
+    ]);
+
+    const pregRows = (pregRes.data as EvaluacionPregunta[] | null) ?? [];
+    const pregIds = new Set(pregRows.map((p) => p.id));
+    const altsByPreg = new Map<string, EvaluacionAlternativa[]>();
+    for (const alt of (altRes.data as EvaluacionAlternativa[] | null) ?? []) {
+      if (!pregIds.has(alt.pregunta_id)) continue;
+      const list = altsByPreg.get(alt.pregunta_id) ?? [];
+      list.push({ ...alt, puntaje: Number(alt.puntaje) });
+      altsByPreg.set(alt.pregunta_id, list);
+    }
+
+    const preguntas: EvaluacionPreguntaConAlternativas[] = pregRows.map((p) => ({
+      ...p,
+      alternativas: altsByPreg.get(p.id) ?? [],
+    }));
+
+    const reglas = reglasRes.data?.valor
+      ? parseReglasCalificacion(reglasRes.data.valor)
+      : DEFAULT_REGLAS_CALIFICACION;
+
+    const detalle = (asignacion.respuestas_detalle ?? {}) as Record<
+      string,
+      unknown
+    >;
+
+    return {
+      asignacion,
+      preguntas,
+      respuestasGuardadas: (respRes.data as EvaluacionRespuesta[] | null) ?? [],
+      ordenRubrica: reglas.orden_rubrica,
+      iniciadoAt:
+        typeof detalle.iniciado_at === "string" ? detalle.iniciado_at : null,
+      serverNowMs: Date.now(),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function getOportunidadesParaColaborador(
@@ -1013,25 +1444,65 @@ export async function getOportunidadesParaColaborador(
         (byDniRes.data as OportunidadesColaboradorResult["colaborador"]) ?? null;
     }
 
-    const [rutasRes, opRes] = await Promise.all([
+    const [rutasRes, opRes, portalCfgRes, misPostRes] = await Promise.all([
       supabase.from("rutas_carrera").select("*").eq("activa", true),
       supabase
         .from("oportunidades_internas")
         .select("*")
         .eq("estado", "abierta")
         .order("fecha_inicio", { ascending: false }),
+      supabase
+        .from("configuracion_modelo")
+        .select("valor")
+        .eq("clave", "portal_colaborador_recepcion")
+        .maybeSingle(),
+      colaborador
+        ? supabase
+            .from("postulaciones")
+            .select(
+              "id, oportunidad_id, codigo_solicitud, codigo_expediente, estado, etapa_actual",
+            )
+            .eq("colaborador_id", colaborador.id)
+        : Promise.resolve({ data: [] }),
     ]);
 
+    const portalRecepcionHabilitado = Boolean(
+      (portalCfgRes.data?.valor as { habilitado?: boolean } | null)?.habilitado,
+    );
     const rutasActivas = (rutasRes.data as RutaCarrera[] | null) ?? [];
     const oportunidadesAbiertas =
       (opRes.data as OportunidadInterna[] | null) ?? [];
 
+    const miPostMap = new Map<
+      string,
+      OportunidadColaboradorItem["miPostulacion"]
+    >();
+    for (const p of (misPostRes.data ?? []) as Array<{
+      id: string;
+      oportunidad_id: string | null;
+      codigo_solicitud: string;
+      codigo_expediente: string | null;
+      estado: string;
+      etapa_actual: string;
+    }>) {
+      if (p.oportunidad_id) {
+        miPostMap.set(p.oportunidad_id, {
+          id: p.id,
+          codigo_solicitud: p.codigo_solicitud,
+          codigo_expediente: p.codigo_expediente,
+          estado: p.estado,
+          etapa_actual: p.etapa_actual,
+        });
+      }
+    }
+
     const miPuestoNorm = (colaborador?.puesto_actual ?? "").trim().toUpperCase();
-    if (!miPuestoNorm) {
+    if (!miPuestoNorm || !colaborador) {
       return {
         colaborador,
         rutasActivasParaMiPuesto: [],
         oportunidadesCompatibles: [],
+        portalRecepcionHabilitado,
       };
     }
 
@@ -1039,9 +1510,15 @@ export async function getOportunidadesParaColaborador(
       (r) => r.puesto_origen.trim().toUpperCase() === miPuestoNorm,
     );
 
-    const antiguedadMeses = calcularMesesAntiguedad(
-      colaborador?.fecha_ingreso ?? null,
-    );
+    const hoyLima = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Lima",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+
+    // Mantener import de calcularMesesAntiguedad usado si se requiere; cálculo unificado en evaluarCriteriosElegibilidad
+    void calcularMesesAntiguedad;
 
     const oportunidadesCompatibles: OportunidadColaboradorItem[] = [];
 
@@ -1055,43 +1532,22 @@ export async function getOportunidadesParaColaborador(
 
       if (!matchedRuta) continue;
 
-      const motivos: string[] = [];
-      if (matchedRuta.antiguedad_min_meses > 0) {
-        if (antiguedadMeses === null) {
-          motivos.push("Fecha de ingreso pendiente en padrón");
-        } else if (antiguedadMeses < matchedRuta.antiguedad_min_meses) {
-          motivos.push(
-            `Requiere ${matchedRuta.antiguedad_min_meses} meses de antigüedad (tienes ${antiguedadMeses})`,
-          );
-        }
-      }
-
-      if (colaborador?.edad === null || colaborador?.edad === undefined) {
-        motivos.push("Edad no registrada en padrón");
-      } else if (
-        colaborador.edad < matchedRuta.edad_min ||
-        colaborador.edad > matchedRuta.edad_max
-      ) {
-        motivos.push(
-          `Rango de edad ${matchedRuta.edad_min}–${matchedRuta.edad_max} años`,
-        );
-      }
-
-      if (matchedRuta.requiere_sin_memo_grave && colaborador?.tiene_memo_grave) {
-        motivos.push("Memorándum grave vigente");
-      }
-      if (
-        matchedRuta.requiere_sin_memo_leve_6m &&
-        colaborador?.tiene_memo_leve_6m
-      ) {
-        motivos.push("Memorándum leve en los últimos 6 meses");
-      }
+      const evalAuto = evaluarCriteriosElegibilidad(
+        colaborador,
+        matchedRuta,
+        op.puesto_objetivo,
+      );
+      const vigenteHoy =
+        hoyLima >= op.fecha_inicio.slice(0, 10) &&
+        hoyLima <= op.fecha_fin.slice(0, 10);
 
       oportunidadesCompatibles.push({
         oportunidad: op,
         rutaAplicada: matchedRuta,
-        elegibleCriterios: motivos.length === 0,
-        motivosObservacion: motivos,
+        elegibleCriterios: evalAuto.cumpleCriteriosAuto,
+        motivosObservacion: evalAuto.motivosObservacion,
+        miPostulacion: miPostMap.get(op.id) ?? null,
+        vigenteHoy,
       });
     }
 
@@ -1099,12 +1555,14 @@ export async function getOportunidadesParaColaborador(
       colaborador,
       rutasActivasParaMiPuesto,
       oportunidadesCompatibles,
+      portalRecepcionHabilitado,
     };
   } catch {
     return {
       colaborador: null,
       rutasActivasParaMiPuesto: [],
       oportunidadesCompatibles: [],
+      portalRecepcionHabilitado: false,
     };
   }
 }

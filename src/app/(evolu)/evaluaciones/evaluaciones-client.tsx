@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
 import { PlusIcon } from "@/components/icons";
 import { EmptyTableRow, KpiCard } from "@/components/ui/primitives";
-import type {
-  EvaluacionAsignacion,
-  EvaluacionInstrumento,
-} from "@/lib/supabase/database.types";
+import type { EvaluacionInstrumento } from "@/lib/supabase/database.types";
+import type { AsignacionBandejaItem } from "@/lib/supabase/queries";
 
 const STEPS = [
   { id: 1, code: "01", label: "Instrumentos y preguntas" },
@@ -23,6 +22,8 @@ const TIPO_LABELS: Record<EvaluacionInstrumento["tipo"], string> = {
   competencias: "Competencias",
   conocimiento: "Conocimiento",
   desempeno: "Desempeño",
+  externa: "Externa",
+  otro: "Otro",
 };
 
 const FINALIDAD_LABELS: Record<EvaluacionInstrumento["finalidad"], string> = {
@@ -45,9 +46,20 @@ export function EvaluacionesClient({
   asignaciones,
 }: {
   instrumentos: EvaluacionInstrumento[];
-  asignaciones: EvaluacionAsignacion[];
+  asignaciones: AsignacionBandejaItem[];
 }) {
   const [activeStep, setActiveStep] = useState(1);
+  const [filtroRol, setFiltroRol] = useState("");
+  const [filtroEstado, setFiltroEstado] = useState("");
+
+  const asignacionesFiltradas = useMemo(() => {
+    return asignaciones.filter((a) => {
+      const effRole = a.responsable_rol ?? a.instrumento?.responsable_rol ?? "";
+      if (filtroRol && effRole !== filtroRol) return false;
+      if (filtroEstado && a.estado !== filtroEstado) return false;
+      return true;
+    });
+  }, [asignaciones, filtroRol, filtroEstado]);
 
   const activos = instrumentos.filter((i) => i.activo).length;
   const totalAsignaciones = asignaciones.length;
@@ -156,13 +168,13 @@ export function EvaluacionesClient({
             </p>
           </div>
 
-          <button
-            type="button"
+          <Link
+            href="/rutas-evaluaciones"
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349]"
           >
             <PlusIcon className="h-4 w-4" />
-            Crear instrumento
-          </button>
+            Gestionar en Rutas y Evaluaciones
+          </Link>
         </div>
 
         <div className="overflow-x-auto">
@@ -226,6 +238,134 @@ export function EvaluacionesClient({
                     </td>
                   </tr>
                 ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Bandeja de ejecución D&A (EVA-004, EVA-006, EVA-007 y seguimiento) */}
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-[#232D5C]">
+              Bandeja de ejecución de evaluaciones
+            </h2>
+            <p className="text-xs text-slate-500">
+              Abre entrevistas de competencias (<strong>EVA-004</strong>,{" "}
+              <strong>EVA-007</strong>), calificación de desempeño (
+              <strong>EVA-006</strong>) o revisa cualquier evaluación asignada.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={filtroRol}
+              onChange={(e) => setFiltroRol(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="">Responsable (Todos)</option>
+              <option value="desarrollador">D&amp;A (Entrevistas/EVA-006)</option>
+              <option value="evaluador">Encargado Agencia</option>
+              <option value="postulante">Postulante</option>
+            </select>
+            <select
+              value={filtroEstado}
+              onChange={(e) => setFiltroEstado(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+            >
+              <option value="">Estado (Todos)</option>
+              <option value="pendiente">Pendiente</option>
+              <option value="completada">Completada</option>
+              <option value="vencida">Vencida</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="px-5 py-3">Instrumento</th>
+                <th className="px-4 py-3">Colaborador / Agencia</th>
+                <th className="px-4 py-3">Responsable</th>
+                <th className="px-4 py-3">Estado</th>
+                <th className="px-4 py-3 text-right">Resultado</th>
+                <th className="px-5 py-3 text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {asignacionesFiltradas.length === 0 ? (
+                <EmptyTableRow
+                  colSpan={6}
+                  title="Sin asignaciones para mostrar"
+                  description="Aprueba una solicitud en /postulaciones para programar automáticamente las evaluaciones de la matriz del puesto."
+                />
+              ) : (
+                asignacionesFiltradas.map((a) => {
+                  const effRole =
+                    a.responsable_rol ??
+                    a.instrumento?.responsable_rol ??
+                    "desarrollador";
+                  return (
+                    <tr key={a.id} className="hover:bg-slate-50/70">
+                      <td className="px-5 py-3">
+                        <p className="font-mono text-xs font-bold text-[#232D5C]">
+                          {a.instrumento?.codigo ?? "EVA"}
+                        </p>
+                        <p className="text-xs text-slate-600">
+                          {a.instrumento?.nombre ?? "Evaluación"}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="text-xs font-semibold text-[#3F3F3F]">
+                          {a.colaborador?.nombres_apellidos ?? "—"}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {a.postulacion?.agencia_snapshot ??
+                            a.colaborador?.agencia_sede ??
+                            "—"}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {RESPONSABLE_LABELS[effRole] ?? effRole}
+                      </td>
+                      <td className="px-4 py-3 text-xs uppercase font-semibold">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] ${
+                            a.estado === "completada"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : a.estado === "vencida"
+                                ? "bg-rose-50 text-[#E81C23]"
+                                : "bg-amber-50 text-amber-800"
+                          }`}
+                        >
+                          {a.estado}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-[#232D5C]">
+                        {a.puntaje_porcentaje !== null &&
+                        a.puntaje_porcentaje !== undefined
+                          ? `${a.puntaje_porcentaje}%`
+                          : "—"}
+                        {a.tiene_alerta_critica ? (
+                          <span className="ml-1.5 text-[#E81C23]" title="Alerta crítica">
+                            ⚠
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-5 py-3 text-right whitespace-nowrap">
+                        <Link
+                          href={`/evaluaciones/${a.id}`}
+                          className="rounded-lg bg-[#232D5C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1b2349]"
+                        >
+                          {a.estado === "completada"
+                            ? "Ver resultado"
+                            : "Abrir evaluación"}
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

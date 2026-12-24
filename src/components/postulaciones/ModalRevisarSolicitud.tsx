@@ -6,6 +6,7 @@ import { PostulacionStatusBadge } from "@/components/ui/primitives";
 import {
   MOTIVO_DESCARTE_LABELS,
   type MotivoDescarte,
+  type MotivoDescarteCatalogItem,
   type PostulacionDetalle,
 } from "@/lib/supabase/database.types";
 import {
@@ -25,12 +26,16 @@ const INITIAL_ACTION: PostulacionActionResult = { ok: false };
 export function ModalRevisarSolicitud({
   solicitud,
   todasPostulaciones,
+  motivosDescarte,
+  diasPlazoDefault,
   canReview,
   onClose,
   onCompleted,
 }: {
   solicitud: PostulacionDetalle;
   todasPostulaciones: PostulacionDetalle[];
+  motivosDescarte: MotivoDescarteCatalogItem[];
+  diasPlazoDefault: number;
   canReview: boolean;
   onClose: () => void;
   onCompleted: (result: PostulacionActionResult) => void;
@@ -239,8 +244,10 @@ export function ModalRevisarSolicitud({
               <p className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
                 Al aprobar se generará el código de expediente{" "}
                 <strong>POS-XXXXXXXX</strong>, cambiará a etapa{" "}
-                <strong>Evaluaciones</strong> y se programarán los 6 instrumentos{" "}
-                <strong>EVA-001 a EVA-006</strong> (plazo inicial 7 días).
+                <strong>Evaluaciones</strong> y se programarán automáticamente
+                las evaluaciones activas y obligatorias configuradas en la
+                matriz de <strong>{puestoObjetivo}</strong> (plazo base{" "}
+                {diasPlazoDefault} días o el definido por instrumento).
               </p>
             ) : (
               <div>
@@ -261,14 +268,9 @@ export function ModalRevisarSolicitud({
                   className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
                 >
                   <option value="">Selecciona un motivo...</option>
-                  {(
-                    Object.entries(MOTIVO_DESCARTE_LABELS) as [
-                      MotivoDescarte,
-                      string,
-                    ][]
-                  ).map(([key, label]) => (
-                    <option key={key} value={key}>
-                      {label}
+                  {motivosDescarte.map((item) => (
+                    <option key={item.codigo} value={item.codigo}>
+                      {item.etiqueta}
                     </option>
                   ))}
                 </select>

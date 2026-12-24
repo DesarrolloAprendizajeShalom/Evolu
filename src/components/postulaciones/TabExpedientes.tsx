@@ -654,7 +654,8 @@ export function TabExpedientes({
                   onChange={(e) => setNuevoHabilitarEvas(e.target.checked)}
                   className="accent-[#232D5C]"
                 />
-                Programar automáticamente las 6 evaluaciones (EVA-001 a EVA-006)
+                Programar automáticamente las evaluaciones activas de la matriz
+                del puesto destino
               </label>
 
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">

@@ -15,6 +15,7 @@ import {
   type RolUsuario,
 } from "@/lib/supabase/database.types";
 import {
+  actualizarFechaLimiteAsignacionAction,
   gestionarExpedienteAction,
   type PostulacionActionResult,
 } from "@/app/(evolu)/postulaciones/actions";
@@ -66,6 +67,7 @@ export function PostulacionesShell({
   const [prioridadEdit, setPrioridadEdit] = useState("");
   const [obsExpEdit, setObsExpEdit] = useState("");
   const [asignarFaltantes, setAsignarFaltantes] = useState(false);
+  const [plazosEdit, setPlazosEdit] = useState<Record<string, string>>({});
 
   const [feedback, setFeedback] = useState<PostulacionActionResult | null>(
     null,
@@ -84,6 +86,25 @@ export function PostulacionesShell({
     setPrioridadEdit(row.prioridad ?? "");
     setObsExpEdit(row.observacion_da ?? "");
     setAsignarFaltantes(false);
+    const nextPlazos: Record<string, string> = {};
+    for (const a of data.asignaciones) {
+      if (a.postulacion_id === row.id && a.fecha_limite) {
+        nextPlazos[a.id] = a.fecha_limite.slice(0, 10);
+      }
+    }
+    setPlazosEdit(nextPlazos);
+  };
+
+  const handleGuardarPlazo = (asignacionId: string) => {
+    const fecha = plazosEdit[asignacionId] ?? "";
+    startTransition(async () => {
+      const res = await actualizarFechaLimiteAsignacionAction({
+        asignacionId,
+        fechaLimite: fecha,
+      });
+      setFeedback(res);
+      if (res.ok) router.refresh();
+    });
   };
 
   const handleSaveExpediente = (e: React.FormEvent) => {
@@ -211,6 +232,7 @@ export function PostulacionesShell({
           postulaciones={data.postulaciones}
           oportunidades={data.oportunidades}
           instrumentos={data.instrumentos}
+          puestoConfigs={data.puestoConfigs}
           asignaciones={data.asignaciones}
           resultadosTalento={data.resultadosTalento}
           soloPendientesInicial={controlSoloPendientes}
@@ -227,6 +249,8 @@ export function PostulacionesShell({
         <TabAlertasSeguimiento
           postulaciones={data.postulaciones}
           instrumentos={data.instrumentos}
+          puestoConfigs={data.puestoConfigs}
+          plazosYAlertas={data.plazosYAlertas}
           asignaciones={data.asignaciones}
           referenceNowMs={referenceNowMs}
           onAbrirFichaDA={(row) => setSolicitudModal(row)}
@@ -239,6 +263,8 @@ export function PostulacionesShell({
         <ModalRevisarSolicitud
           solicitud={solicitudModal}
           todasPostulaciones={data.postulaciones}
+          motivosDescarte={data.motivosDescarte}
+          diasPlazoDefault={data.plazosYAlertas.dias_respuesta_default}
           canReview={canReview}
           onClose={() => setSolicitudModal(null)}
           onCompleted={(res) => {
@@ -260,7 +286,7 @@ export function PostulacionesShell({
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
           >
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
@@ -373,9 +399,71 @@ export function PostulacionesShell({
                   onChange={(e) => setAsignarFaltantes(e.target.checked)}
                   className="accent-[#232D5C]"
                 />
-                Asignar evaluaciones faltantes (EVA-001 a EVA-006 con plazo de 7
-                días)
+                Asignar evaluaciones faltantes según la matriz activa del puesto
+                destino
               </label>
+
+              {/* Control editable de plazos por evaluación */}
+              {(() => {
+                const asigs = data.asignaciones.filter(
+                  (a) => a.postulacion_id === expedienteModal.id,
+                );
+                if (asigs.length === 0) return null;
+                const instMap = new Map(
+                  data.instrumentos.map((i) => [i.id, i]),
+                );
+                return (
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <p className="text-xs font-semibold text-[#232D5C]">
+                      Plazos por evaluación ({asigs.length})
+                    </p>
+                    <div className="space-y-2">
+                      {asigs.map((a) => {
+                        const inst = instMap.get(a.instrumento_id);
+                        return (
+                          <div
+                            key={a.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="font-mono font-semibold text-[#232D5C]">
+                                {inst?.codigo ?? "EVA"}
+                              </span>{" "}
+                              <span className="text-[#3F3F3F]">
+                                {inst?.nombre ?? "Evaluación"}
+                              </span>
+                              <span className="ml-2 text-[11px] uppercase text-slate-500">
+                                ({a.estado})
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="date"
+                                value={plazosEdit[a.id] ?? ""}
+                                onChange={(e) =>
+                                  setPlazosEdit((prev) => ({
+                                    ...prev,
+                                    [a.id]: e.target.value,
+                                  }))
+                                }
+                                className="rounded border border-slate-300 px-2 py-1 text-[11px]"
+                              />
+                              <button
+                                type="button"
+                                disabled={isPending || !plazosEdit[a.id]}
+                                onClick={() => handleGuardarPlazo(a.id)}
+                                className="rounded border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#232D5C] hover:bg-slate-50 disabled:opacity-50"
+                              >
+                                Guardar plazo
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
                 <button

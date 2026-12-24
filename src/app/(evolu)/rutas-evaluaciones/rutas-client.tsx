@@ -27,10 +27,12 @@ export function RutasClient({
   catalogo,
   rutas,
   rol,
+  onVerMatrizDestino,
 }: {
   catalogo: CatalogoPosicionPadron[];
   rutas: RutaCarrera[];
   rol: RolUsuario;
+  onVerMatrizDestino?: (puestoDestino: string) => void;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -770,6 +772,18 @@ export function RutasClient({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right text-xs font-semibold whitespace-nowrap">
+                        {onVerMatrizDestino ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onVerMatrizDestino(r.puesto_destino)}
+                              className="text-[#232D5C] hover:underline"
+                            >
+                              Ver matriz →
+                            </button>
+                            <span className="mx-2 text-slate-300">·</span>
+                          </>
+                        ) : null}
                         <button
                           type="button"
                           disabled={isPending}

@@ -1013,3 +1013,17 @@ CREATE POLICY "rutas_select_by_role"
 -- y planes_desarrollo/resultados_talento; crea evaluaciones_preguntas,
 -- evaluaciones_alternativas, evaluaciones_puesto_config, evaluaciones_respuestas,
 -- evaluaciones_import_logs, resultados_talento_auditoria y pdi_seguimientos.
+
+-- =============================================================================
+-- 11. EVOLUCIÓN v8 (ETAPA 1): MODELO NINE BOX v2, COMPETENCIAS MAESTRAS,
+--     PERFILES OBJETIVO, CONFIGURACIÓN VERSIONADA, CICLOS, KPIS, SNAPSHOTS
+--     HISTÓRICOS Y PDI ESTRUCTURADO (pdi_acciones)
+-- =============================================================================
+-- Ver migración completa en supabase/migrations/nine_box_modelo_v2.sql
+-- Crea: competencias_maestras, competencias_dimension_mapeo, programas_talento,
+-- perfiles_objetivo_competencias, nine_box_configuraciones,
+-- nine_box_config_instrumentos, evaluacion_ciclos, participantes_kpis_operativos,
+-- nine_box_snapshots (con trigger de inmutabilidad para ciclos cerrados) y
+-- pdi_acciones. Agrega columnas aditivas nullable ciclo_id en
+-- evaluaciones_asignaciones y snapshot_vigente_id/ciclo_id en resultados_talento.
+-- Semillas exclusivamente estructurales en estado 'pendiente_definicion'.

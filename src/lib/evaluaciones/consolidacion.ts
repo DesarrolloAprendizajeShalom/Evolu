@@ -97,6 +97,11 @@ export async function recalcularAvancePostulacion(
 }
 
 /**
+ * @deprecated Será reemplazada en Etapa 3/4 por la persistencia versionada en
+ * public.nine_box_snapshots calculada con src/lib/nine-box/engine.ts. Se conserva
+ * temporalmente para mantener compatibilidad con los callers actuales de UI sin
+ * sobrescribir resultados pertenecientes a ciclos cerrados.
+ *
  * Consolida los puntajes completados de un expediente en public.resultados_talento
  * usando exclusivamente los pesos y cortes de public.configuracion_modelo.
  * Respeta ajustado_manual = true para no sobrescribir calibraciones del comité.
@@ -148,13 +153,32 @@ export async function consolidarResultadoPostulacion(
         ]),
       supabase
         .from("resultados_talento")
-        .select("id, ajustado_manual")
+        .select("id, ajustado_manual, ciclo_id")
         .eq("postulacion_id", postulacionId)
         .maybeSingle(),
     ]);
 
+  // No sobrescribir proyecciones ligadas a un ciclo cerrado (preserva trazabilidad histórica)
+  if (existing?.ciclo_id) {
+    const { data: ciclo } = await supabase
+      .from("evaluacion_ciclos")
+      .select("estado")
+      .eq("id", existing.ciclo_id)
+      .maybeSingle();
+    if (ciclo?.estado === "cerrado") {
+      return {
+        ok: true,
+        updated: false,
+        message:
+          "El resultado pertenece a un ciclo cerrado; no se sobrescribe el registro histórico.",
+      };
+    }
+  }
+
   const puntajesPorCodigo: Record<string, number | null> = {};
+  const advertencias: string[] = [];
   let riesgoBarrerasPct: number | null = null;
+  let riesgoBarrerasDatoFaltante = false;
 
   for (const row of asigsRaw ?? []) {
     const inst = Array.isArray(row.instrumento)
@@ -163,13 +187,21 @@ export async function consolidarResultadoPostulacion(
     const codigo = String(inst?.codigo ?? "").toUpperCase();
     if (!codigo) continue;
 
-    if (inst?.es_lectura_riesgo || codigo === "EVA-002") {
-      riesgoBarrerasPct =
-        row.puntaje_riesgo_pct !== null && row.puntaje_riesgo_pct !== undefined
-          ? Number(row.puntaje_riesgo_pct)
-          : row.puntaje_porcentaje !== null && row.puntaje_porcentaje !== undefined
-            ? Number(row.puntaje_porcentaje)
-            : null;
+    if (inst?.es_lectura_riesgo) {
+      // Sin fallback silencioso a puntaje_porcentaje: si falta puntaje_riesgo_pct se marca explícitamente.
+      if (
+        row.puntaje_riesgo_pct !== null &&
+        row.puntaje_riesgo_pct !== undefined &&
+        Number.isFinite(Number(row.puntaje_riesgo_pct))
+      ) {
+        riesgoBarrerasPct = Number(row.puntaje_riesgo_pct);
+      } else {
+        riesgoBarrerasPct = null;
+        riesgoBarrerasDatoFaltante = true;
+        advertencias.push(
+          `Asignación completada de ${codigo} sin puntaje_riesgo_pct válido; se omite fallback silencioso a puntaje_porcentaje.`,
+        );
+      }
     } else if (
       row.puntaje_porcentaje !== null &&
       row.puntaje_porcentaje !== undefined
@@ -195,7 +227,8 @@ export async function consolidarResultadoPostulacion(
   if (
     consol.potencialPct === null &&
     consol.desempenoPct === null &&
-    consol.riesgoBarrerasPct === null
+    consol.riesgoBarrerasPct === null &&
+    !riesgoBarrerasDatoFaltante
   ) {
     return {
       ok: true,
@@ -207,6 +240,8 @@ export async function consolidarResultadoPostulacion(
   const detalleConsolidacion = {
     puntajes_por_codigo: puntajesPorCodigo,
     riesgo_barreras_pct: riesgoBarrerasPct,
+    riesgo_barreras_dato_faltante: riesgoBarrerasDatoFaltante,
+    advertencias,
     actualizado_at: new Date().toISOString(),
   };
 

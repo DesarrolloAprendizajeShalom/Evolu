@@ -359,6 +359,7 @@ export interface EvaluacionPuestoConfigDetalle extends EvaluacionPuestoConfig {
 export interface EvaluacionAsignacion {
   id: string;
   postulacion_id: string | null;
+  ciclo_id?: string | null;
   colaborador_id: string;
   instrumento_id: string;
   evaluador_id: string | null;
@@ -425,6 +426,8 @@ export interface ResultadoTalento {
   id: string;
   colaborador_id: string;
   postulacion_id: string | null;
+  snapshot_vigente_id?: string | null;
+  ciclo_id?: string | null;
   puesto_objetivo: string;
   potencial_pct: number | null;
   desempeno_pct: number | null;
@@ -577,4 +580,243 @@ export interface UsuarioSistemaDetalle extends UsuarioSistema {
     | "area"
     | "activo_erp"
   >[];
+}
+
+// =============================================================================
+// Modelo Nine Box v2, Competencias Maestras, Ciclos, KPIs y PDI Estructurado
+// =============================================================================
+
+export type CategoriaCompetencia =
+  | "potencial"
+  | "conductual"
+  | "tecnica"
+  | "barrera"
+  | "desempeno";
+
+export type RolAporteCompetencia =
+  | "eje_x"
+  | "eje_y"
+  | "brecha_pdi"
+  | "control_riesgo"
+  | "informativo";
+
+export type EstadoProgramaTalento = "borrador" | "activo" | "inactivo";
+export type PrioridadCompetenciaObjetivo = "alta" | "media" | "baja";
+
+export type EstadoDefinicionNineBox =
+  | "borrador"
+  | "pendiente_definicion"
+  | "validado"
+  | "archivado";
+
+export type FormulaEscalaNineBox = "normalizado" | "bruto";
+
+export type TratamientoEva002 =
+  | "complemento_en_potencial"
+  | "modificador_riesgo"
+  | "solo_alerta";
+
+export type PoliticaDatosFaltantes =
+  | "no_ubicar"
+  | "ubicar_con_bandera"
+  | "renormalizar_si_minimo";
+
+export type RolInstrumentoNineBox =
+  | "eje_x"
+  | "eje_y"
+  | "solo_brechas_pdi"
+  | "alerta_riesgo"
+  | "excluido";
+
+export type TipoCicloEvaluacion = "seleccion" | "reevaluacion" | "calibracion";
+export type EstadoCicloEvaluacion = "planificado" | "abierto" | "cerrado";
+
+export type CodigoKpiOperativo =
+  | "cumplimiento"
+  | "calidad"
+  | "autonomia"
+  | "evolucion"
+  | "tickets"
+  | "otro";
+
+export type EstadoCompletitudSnapshot =
+  | "completo"
+  | "incompleto"
+  | "sin_datos";
+
+export type CategoriaPdi702010 = "70" | "20" | "10";
+
+export type EstadoPdiAccion =
+  | "pendiente"
+  | "en_curso"
+  | "completada"
+  | "en_riesgo"
+  | "cancelada";
+
+export interface CompetenciaMaestra {
+  id: string;
+  codigo: string;
+  nombre: string;
+  descripcion: string | null;
+  categoria: CategoriaCompetencia;
+  activa: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CompetenciaDimensionMapeo {
+  id: string;
+  competencia_id: string;
+  instrumento_id: string;
+  dimension_normalizada: string | null;
+  subdimension_normalizada: string | null;
+  peso_en_competencia: number | null;
+  rol_aporte: RolAporteCompetencia;
+  activo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProgramaTalento {
+  id: string;
+  codigo: string;
+  nombre: string;
+  puesto_origen: string;
+  puesto_destino: string;
+  ruta_id: string | null;
+  estado: EstadoProgramaTalento;
+  descripcion: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PerfilObjetivoCompetencia {
+  id: string;
+  programa_id: string;
+  competencia_id: string;
+  nivel_esperado_pct: number | null;
+  es_critica: boolean;
+  prioridad: PrioridadCompetenciaObjetivo;
+  activo: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NineBoxConfiguracion {
+  id: string;
+  programa_id: string;
+  version: number;
+  estado_definicion: EstadoDefinicionNineBox;
+  formula_escala: FormulaEscalaNineBox | null;
+  tratamiento_eva002: TratamientoEva002 | null;
+  incluir_control_eva001: boolean;
+  politica_datos_faltantes: PoliticaDatosFaltantes | null;
+  min_completitud_eje_pct: number | null;
+  pesos_eje_x: Record<string, unknown> | null;
+  pesos_eje_y: Record<string, unknown> | null;
+  cortes_eje_x: Record<string, unknown> | null;
+  cortes_eje_y: Record<string, unknown> | null;
+  reglas_readiness: Record<string, unknown> | null;
+  reglas_brecha: Record<string, unknown> | null;
+  validado_por: string | null;
+  validado_at: string | null;
+  notas_comite: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NineBoxConfigInstrumento {
+  id: string;
+  configuracion_id: string;
+  instrumento_id: string;
+  rol_en_modelo: RolInstrumentoNineBox;
+  peso: number | null;
+  obligatorio_para_ubicar: boolean;
+  notas: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvaluacionCiclo {
+  id: string;
+  programa_id: string;
+  codigo: string;
+  nombre: string;
+  tipo: TipoCicloEvaluacion;
+  fecha_inicio: string;
+  fecha_fin: string;
+  estado: EstadoCicloEvaluacion;
+  descripcion: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ParticipanteKpiOperativo {
+  id: string;
+  colaborador_id: string;
+  ciclo_id: string;
+  postulacion_id: string | null;
+  codigo_kpi: CodigoKpiOperativo;
+  nombre_kpi: string;
+  valor_obtenido: number | null;
+  meta: number | null;
+  porcentaje_cumplimiento: number;
+  porcentaje_normalizado: number | null;
+  fuente: string | null;
+  registrado_por: string | null;
+  observaciones: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NineBoxSnapshot {
+  id: string;
+  programa_id: string;
+  ciclo_id: string;
+  configuracion_id: string;
+  colaborador_id: string;
+  postulacion_id: string | null;
+  agencia_snapshot: string | null;
+  evaluador_snapshot_id: string | null;
+  desempeno_pct: number | null;
+  potencial_pct: number | null;
+  riesgo_barreras_pct: number | null;
+  barreras_favorable_pct: number | null;
+  cuadrante_calculado: string | null;
+  cuadrante_ajustado: string | null;
+  justificacion_ajuste: string | null;
+  ajustado_por: string | null;
+  ajustado_at: string | null;
+  readiness_calculado: Readiness | null;
+  readiness_ajustado: Readiness | null;
+  estado_completitud: EstadoCompletitudSnapshot;
+  confianza_evidencia_pct: number | null;
+  faltantes: unknown[];
+  detalle_por_instrumento: Record<string, unknown>;
+  detalle_por_competencia: Record<string, unknown>;
+  es_vigente: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PdiAccion {
+  id: string;
+  plan_id: string;
+  snapshot_origen_id: string | null;
+  competencia_id: string | null;
+  brecha_detectada: string;
+  categoria_70_20_10: CategoriaPdi702010;
+  objetivo_desarrollo: string;
+  accion_concreta: string;
+  responsable_mentor: string;
+  responsable_id: string | null;
+  fecha_inicio: string;
+  fecha_objetivo: string;
+  indicador_cumplimiento: string;
+  evidencia_avance: string | null;
+  estado_accion: EstadoPdiAccion;
+  requiere_reevaluacion: boolean;
+  snapshot_reevaluacion_id: string | null;
+  created_at: string;
+  updated_at: string;
 }

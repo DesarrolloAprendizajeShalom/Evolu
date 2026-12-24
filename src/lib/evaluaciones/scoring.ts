@@ -259,8 +259,7 @@ export function calcularPuntajeEvaluacion(params: {
   config: ScoringConfigInput;
 }): ScoringResult {
   const { instrumento, config } = params;
-  const esLecturaRiesgo =
-    Boolean(instrumento.esLecturaRiesgo) || instrumento.codigo === "EVA-002";
+  const esLecturaRiesgo = Boolean(instrumento.esLecturaRiesgo);
 
   const incluirControl = Boolean(config.incluirControl);
 

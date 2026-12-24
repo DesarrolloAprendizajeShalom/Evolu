@@ -5,23 +5,33 @@ import { useRouter } from "next/navigation";
 import { ArrowRightIcon, PlusIcon, XIcon } from "@/components/icons";
 import { EmptyTableRow, KpiCard } from "@/components/ui/primitives";
 import type {
+  CategoriaPdi702010,
+  CompetenciaMaestra,
   DecisionFinalPdi,
   EstadoAlertaPdi,
   EstadoPdi,
+  EstadoPdiAccion,
+  PdiAccion,
   PlanDesarrolloAccionItem,
   ResultadoTalentoConColaborador,
+  RolUsuario,
 } from "@/lib/supabase/database.types";
 import type { PlanDesarrolloDetalle } from "@/lib/supabase/queries";
 import {
   actualizarPdiAction,
   agregarSeguimientoPdiAction,
+  cambiarEstadoPdiAccionAction,
+  crearPdiAccionAction,
   crearPdiAction,
+  editarPdiAccionAction,
+  eliminarPdiAccionAction,
   type DesarrolloActionResult,
 } from "./actions";
 
 const TABS = [
   { id: "dashboard", label: "Dashboard" },
   { id: "planes", label: "Planes de Desarrollo" },
+  { id: "acciones", label: "Acciones (pdi_acciones)" },
   { id: "seguimientos", label: "Seguimientos" },
   { id: "reevaluaciones", label: "Reevaluaciones" },
   { id: "control", label: "Control de PDI" },
@@ -66,7 +76,7 @@ const DECISION_LABELS: Record<DecisionFinalPdi, string> = {
 
 function makeEmptyAccion(): PlanDesarrolloAccionItem {
   return {
-    id: Math.random().toString(36).slice(2, 10),
+    id: crypto.randomUUID().slice(0, 8),
     titulo: "",
     responsable: "",
     fecha_meta: "",
@@ -164,15 +174,40 @@ function AccionesEditor({
 export function DesarrolloClient({
   planes,
   candidatosBrecha,
+  competencias,
+  staffUsuarios,
+  rol,
 }: {
   planes: PlanDesarrolloDetalle[];
   candidatosBrecha: ResultadoTalentoConColaborador[];
+  competencias: CompetenciaMaestra[];
+  staffUsuarios: Array<{ id: string; nombre_completo: string; email: string }>;
+  rol: RolUsuario;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const canWrite = rol === "admin" || rol === "desarrollador";
+  const isAdmin = rol === "admin";
 
   const [activeTab, setActiveTab] = useState<TabId>("dashboard");
   const [feedback, setFeedback] = useState<DesarrolloActionResult | null>(null);
+
+  // Estado CRUD estructurado pdi_acciones
+  const [accEditId, setAccEditId] = useState<string | null>(null);
+  const [accPlanId, setAccPlanId] = useState("");
+  const [accCompId, setAccCompId] = useState("");
+  const [accBrecha, setAccBrecha] = useState("");
+  const [accCat, setAccCat] = useState<CategoriaPdi702010>("70");
+  const [accObj, setAccObj] = useState("");
+  const [accConcreta, setAccConcreta] = useState("");
+  const [accMentor, setAccMentor] = useState("");
+  const [accRespId, setAccRespId] = useState("");
+  const [accInicio, setAccInicio] = useState("");
+  const [accObjetivo, setAccObjetivo] = useState("");
+  const [accIndicador, setAccIndicador] = useState("");
+  const [accEvidencia, setAccEvidencia] = useState("");
+  const [accEstado, setAccEstado] = useState<EstadoPdiAccion>("pendiente");
+  const [accReeval, setAccReeval] = useState(true);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newDni, setNewDni] = useState("");
@@ -269,6 +304,108 @@ export function DesarrolloClient({
     }
     return items.sort((a, b) => b.fecha.localeCompare(a.fecha));
   }, [planes]);
+
+  const allAccionesEstructuradas = useMemo(() => {
+    const items: Array<{ accion: PdiAccion; plan: PlanDesarrolloDetalle }> = [];
+    for (const p of planes) {
+      for (const a of p.acciones_estructuradas) {
+        items.push({ accion: a, plan: p });
+      }
+    }
+    return items;
+  }, [planes]);
+
+  const compById = useMemo(
+    () => new Map(competencias.map((c) => [c.id, c])),
+    [competencias],
+  );
+
+  const resetAccionForm = () => {
+    setAccEditId(null);
+    setAccPlanId("");
+    setAccCompId("");
+    setAccBrecha("");
+    setAccCat("70");
+    setAccObj("");
+    setAccConcreta("");
+    setAccMentor("");
+    setAccRespId("");
+    setAccInicio("");
+    setAccObjetivo("");
+    setAccIndicador("");
+    setAccEvidencia("");
+    setAccEstado("pendiente");
+    setAccReeval(true);
+  };
+
+  const loadAccionToEdit = (a: PdiAccion) => {
+    setAccEditId(a.id);
+    setAccPlanId(a.plan_id);
+    setAccCompId(a.competencia_id ?? "");
+    setAccBrecha(a.brecha_detectada);
+    setAccCat(a.categoria_70_20_10);
+    setAccObj(a.objetivo_desarrollo);
+    setAccConcreta(a.accion_concreta);
+    setAccMentor(a.responsable_mentor);
+    setAccRespId(a.responsable_id ?? "");
+    setAccInicio(a.fecha_inicio);
+    setAccObjetivo(a.fecha_objetivo);
+    setAccIndicador(a.indicador_cumplimiento);
+    setAccEvidencia(a.evidencia_avance ?? "");
+    setAccEstado(a.estado_accion);
+    setAccReeval(a.requiere_reevaluacion);
+    setActiveTab("acciones");
+  };
+
+  const handleGuardarAccionEstructurada = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accInicio || !accObjetivo || accObjetivo < accInicio) {
+      setFeedback({
+        ok: false,
+        error: "Verifica las fechas: fecha objetivo debe ser igual o posterior a fecha de inicio.",
+      });
+      return;
+    }
+    startTransition(async () => {
+      const res = accEditId
+        ? await editarPdiAccionAction({
+            id: accEditId,
+            competenciaId: accCompId || null,
+            brechaDetectada: accBrecha,
+            categoria702010: accCat,
+            objetivoDesarrollo: accObj,
+            accionConcreta: accConcreta,
+            responsableMentor: accMentor,
+            responsableId: accRespId || null,
+            fechaInicio: accInicio,
+            fechaObjetivo: accObjetivo,
+            indicadorCumplimiento: accIndicador,
+            evidenciaAvance: accEvidencia || null,
+            estadoAccion: accEstado,
+            requiereReevaluacion: accReeval,
+          })
+        : await crearPdiAccionAction({
+            planId: accPlanId,
+            competenciaId: accCompId || null,
+            brechaDetectada: accBrecha,
+            categoria702010: accCat,
+            objetivoDesarrollo: accObj,
+            accionConcreta: accConcreta,
+            responsableMentor: accMentor,
+            responsableId: accRespId || null,
+            fechaInicio: accInicio,
+            fechaObjetivo: accObjetivo,
+            indicadorCumplimiento: accIndicador,
+            evidenciaAvance: accEvidencia || null,
+            requiereReevaluacion: accReeval,
+          });
+      setFeedback(res);
+      if (res.ok) {
+        resetAccionForm();
+        router.refresh();
+      }
+    });
+  };
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -393,15 +530,331 @@ export function DesarrolloClient({
           })}
         </nav>
 
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349]"
-        >
-          <PlusIcon className="h-4 w-4" />
-          Nuevo PDI
-        </button>
+        {canWrite ? (
+          <button
+            type="button"
+            onClick={() => setCreateOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349]"
+          >
+            <PlusIcon className="h-4 w-4" />
+            Nuevo PDI
+          </button>
+        ) : null}
       </div>
+
+      {activeTab === "acciones" ? (
+        <section className="space-y-4">
+          {canWrite ? (
+            <form
+              onSubmit={handleGuardarAccionEstructurada}
+              className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-[#232D5C]">
+                  {accEditId
+                    ? "Editar acción estructurada (pdi_acciones)"
+                    : "Nueva acción estructurada (pdi_acciones)"}
+                </h3>
+                {accEditId ? (
+                  <button
+                    type="button"
+                    onClick={resetAccionForm}
+                    className="text-xs font-medium text-[#3F3F3F]/75 hover:underline"
+                  >
+                    Cancelar edición
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <select
+                  required={!accEditId}
+                  disabled={Boolean(accEditId)}
+                  value={accPlanId}
+                  onChange={(e) => setAccPlanId(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs disabled:bg-slate-100"
+                >
+                  <option value="">Plan PDI contenedor *...</option>
+                  {planes.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.colaborador?.nombres_apellidos ?? "Colaborador"} — {p.brecha_objetivo ?? p.estado}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={accCompId}
+                  onChange={(e) => setAccCompId(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                >
+                  <option value="">Competencia maestra (opcional)</option>
+                  {competencias.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.codigo} · {c.nombre}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  required
+                  value={accBrecha}
+                  onChange={(e) => setAccBrecha(e.target.value)}
+                  placeholder="Brecha detectada *"
+                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                />
+                <select
+                  value={accCat}
+                  onChange={(e) => setAccCat(e.target.value as CategoriaPdi702010)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                >
+                  <option value="70">70% Experiencia</option>
+                  <option value="20">20% Mentoring</option>
+                  <option value="10">10% Formación</option>
+                </select>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  value={accObj}
+                  onChange={(e) => setAccObj(e.target.value)}
+                  placeholder="Objetivo de desarrollo *"
+                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  required
+                  value={accConcreta}
+                  onChange={(e) => setAccConcreta(e.target.value)}
+                  placeholder="Acción concreta *"
+                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                />
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <input
+                  type="text"
+                  required
+                  value={accMentor}
+                  onChange={(e) => setAccMentor(e.target.value)}
+                  placeholder="Responsable / mentor *"
+                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                />
+                <select
+                  value={accRespId}
+                  onChange={(e) => setAccRespId(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                >
+                  <option value="">Usuario responsable (opcional)</option>
+                  {staffUsuarios.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nombre_completo || u.email}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  required
+                  value={accInicio}
+                  onChange={(e) => setAccInicio(e.target.value)}
+                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                  aria-label="Fecha inicio acción PDI"
+                />
+                <input
+                  type="date"
+                  required
+                  value={accObjetivo}
+                  onChange={(e) => setAccObjetivo(e.target.value)}
+                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                  aria-label="Fecha objetivo acción PDI"
+                />
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                <input
+                  type="text"
+                  required
+                  value={accIndicador}
+                  onChange={(e) => setAccIndicador(e.target.value)}
+                  placeholder="Indicador de cumplimiento *"
+                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  value={accEvidencia}
+                  onChange={(e) => setAccEvidencia(e.target.value)}
+                  placeholder="Evidencia de avance (opcional)"
+                  className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs"
+                />
+                {accEditId ? (
+                  <select
+                    value={accEstado}
+                    onChange={(e) => setAccEstado(e.target.value as EstadoPdiAccion)}
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"
+                  >
+                    <option value="pendiente">Pendiente</option>
+                    <option value="en_curso">En curso</option>
+                    <option value="completada">Completada</option>
+                    <option value="en_riesgo">En riesgo</option>
+                    <option value="cancelada">Cancelada</option>
+                  </select>
+                ) : (
+                  <div />
+                )}
+                <label className="flex items-center gap-2 text-xs text-[#3F3F3F]">
+                  <input
+                    type="checkbox"
+                    checked={accReeval}
+                    onChange={(e) => setAccReeval(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-[#232D5C]"
+                  />
+                  Requiere reevaluación
+                </label>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="rounded-lg bg-[#232D5C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1b2349] disabled:opacity-60"
+                >
+                  {isPending
+                    ? "Guardando..."
+                    : accEditId
+                      ? "Actualizar acción"
+                      : "Crear acción PDI"}
+                </button>
+              </div>
+            </form>
+          ) : null}
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Colaborador / Brecha</th>
+                  <th className="px-3 py-3">70/20/10 · Acción</th>
+                  <th className="px-3 py-3">Mentor / Fechas</th>
+                  <th className="px-3 py-3">Indicador / Evidencia</th>
+                  <th className="px-3 py-3">Estado</th>
+                  {canWrite ? <th className="px-4 py-3 text-right">Acciones</th> : null}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {allAccionesEstructuradas.length === 0 ? (
+                  <EmptyTableRow
+                    colSpan={canWrite ? 6 : 5}
+                    title="Sin acciones estructuradas en pdi_acciones"
+                    description="Crea acciones desde este formulario o directamente desde una brecha en la Ficha de Talento."
+                  />
+                ) : (
+                  allAccionesEstructuradas.map(({ accion, plan }) => {
+                    const comp = accion.competencia_id
+                      ? compById.get(accion.competencia_id)
+                      : null;
+                    return (
+                      <tr key={accion.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#232D5C]">
+                            {plan.colaborador?.nombres_apellidos ?? "Colaborador"}
+                          </p>
+                          <p className="text-[11px] text-[#3F3F3F]/75">
+                            {comp ? `${comp.codigo} · ` : ""}
+                            {accion.brecha_detectada}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span className="rounded bg-[#232D5C]/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#232D5C]">
+                            {accion.categoria_70_20_10}%
+                          </span>{" "}
+                          <span className="font-medium text-[#3F3F3F]">
+                            {accion.accion_concreta}
+                          </span>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {accion.objetivo_desarrollo}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 text-[11px] text-[#3F3F3F]/80">
+                          <p className="font-medium">{accion.responsable_mentor}</p>
+                          <p>
+                            {accion.fecha_inicio} → {accion.fecha_objetivo}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 text-[11px]">
+                          <p>{accion.indicador_cumplimiento}</p>
+                          {accion.evidencia_avance ? (
+                            <p className="mt-0.5 text-emerald-800">
+                              Evidencia: {accion.evidencia_avance}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-3">
+                          {canWrite ? (
+                            <select
+                              disabled={isPending}
+                              value={accion.estado_accion}
+                              onChange={(e) =>
+                                startTransition(async () => {
+                                  const res = await cambiarEstadoPdiAccionAction({
+                                    id: accion.id,
+                                    estadoAccion: e.target.value as EstadoPdiAccion,
+                                  });
+                                  setFeedback(res);
+                                  if (res.ok) router.refresh();
+                                })
+                              }
+                              className="rounded border border-slate-200 bg-white px-2 py-1 text-[11px]"
+                            >
+                              <option value="pendiente">Pendiente</option>
+                              <option value="en_curso">En curso</option>
+                              <option value="completada">Completada</option>
+                              <option value="en_riesgo">En riesgo</option>
+                              <option value="cancelada">Cancelada</option>
+                            </select>
+                          ) : (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase">
+                              {accion.estado_accion}
+                            </span>
+                          )}
+                        </td>
+                        {canWrite ? (
+                          <td className="px-4 py-3 text-right">
+                            <div className="inline-flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => loadAccionToEdit(accion)}
+                                className="font-semibold text-[#232D5C] hover:underline"
+                              >
+                                Editar
+                              </button>
+                              {isAdmin ? (
+                                <button
+                                  type="button"
+                                  disabled={isPending}
+                                  onClick={() =>
+                                    startTransition(async () => {
+                                      const res = await eliminarPdiAccionAction(accion.id);
+                                      setFeedback(res);
+                                      if (res.ok) router.refresh();
+                                    })
+                                  }
+                                  className="font-semibold text-[#E81C23] hover:underline"
+                                >
+                                  Eliminar
+                                </button>
+                              ) : null}
+                            </div>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       {/* 6 KPIs */}
       <section className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
@@ -450,7 +903,7 @@ export function DesarrolloClient({
         </div>
       </section>
 
-      {activeTab === "seguimientos" ? (
+      {activeTab === "acciones" ? null : activeTab === "seguimientos" ? (
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
           <div className="border-b border-slate-200 px-5 py-4">
             <h2 className="text-base font-semibold text-[#232D5C]">
@@ -824,20 +1277,20 @@ export function DesarrolloClient({
                 </div>
 
                 <AccionesEditor
-                  title="70% · Experiencia en el puesto"
-                  hint="Marca las acciones completadas para recalcular el avance."
+                  title="70% · Experiencia en el puesto · Legado (JSONB)"
+                  hint="Compatibilidad con planes previos. Para nuevas acciones estructuradas usa la pestaña 'Acciones (pdi_acciones)'."
                   items={editA70}
                   onChange={setEditA70}
                 />
                 <AccionesEditor
-                  title="20% · Interacción y mentoring"
-                  hint="Sesiones de coaching o acompañamiento."
+                  title="20% · Interacción y mentoring · Legado (JSONB)"
+                  hint="Sesiones de coaching o acompañamiento (no sobrescribe pdi_acciones)."
                   items={editA20}
                   onChange={setEditA20}
                 />
                 <AccionesEditor
-                  title="10% · Formación estructurada"
-                  hint="Cursos o talleres asignados."
+                  title="10% · Formación estructurada · Legado (JSONB)"
+                  hint="Cursos o talleres asignados (no sobrescribe pdi_acciones)."
                   items={editA10}
                   onChange={setEditA10}
                 />

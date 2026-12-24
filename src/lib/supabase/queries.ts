@@ -7,6 +7,7 @@ import {
   type ConfiguracionModelo,
   type EvaluacionAlternativa,
   type EvaluacionAsignacion,
+  type EvaluacionCiclo,
   type EvaluacionImportLog,
   type EvaluacionInstrumento,
   type EvaluacionPregunta,
@@ -19,11 +20,14 @@ import {
   type MotivoDescarteCatalogItem,
   type NineBoxConfigInstrumento,
   type NineBoxConfiguracion,
+  type NineBoxSnapshot,
   type OportunidadConRuta,
   type OportunidadInterna,
   type PadronColaborador,
   type PadronColaboradorConCompensacion,
   type PadronCompensacion,
+  type ParticipanteKpiOperativo,
+  type PdiAccion,
   type PdiSeguimiento,
   type PerfilObjetivoCompetencia,
   type PlanDesarrolloConColaborador,
@@ -298,13 +302,14 @@ export async function getResultadosTalentoAuditoria(): Promise<
 
 export interface PlanDesarrolloDetalle extends PlanDesarrolloConColaborador {
   seguimientos: PdiSeguimiento[];
+  acciones_estructuradas: PdiAccion[];
 }
 
 export async function getPlanesDesarrollo(): Promise<PlanDesarrolloDetalle[]> {
   try {
     await io();
     const supabase = await createClient();
-    const [planesRes, segRes] = await Promise.all([
+    const [planesRes, segRes, accRes] = await Promise.all([
       supabase
         .from("planes_desarrollo")
         .select(
@@ -341,6 +346,11 @@ export async function getPlanesDesarrollo(): Promise<PlanDesarrolloDetalle[]> {
         .select("*")
         .order("fecha", { ascending: false })
         .order("created_at", { ascending: false }),
+      supabase
+        .from("pdi_acciones")
+        .select("*")
+        .order("fecha_objetivo", { ascending: true })
+        .order("created_at", { ascending: false }),
     ]);
 
     if (planesRes.error || !planesRes.data) return [];
@@ -352,11 +362,19 @@ export async function getPlanesDesarrollo(): Promise<PlanDesarrolloDetalle[]> {
       segMap.set(s.plan_id, list);
     }
 
+    const accMap = new Map<string, PdiAccion[]>();
+    for (const a of (accRes.data as PdiAccion[] | null) ?? []) {
+      const list = accMap.get(a.plan_id) ?? [];
+      list.push(a);
+      accMap.set(a.plan_id, list);
+    }
+
     return (
       planesRes.data as unknown as PlanDesarrolloConColaborador[]
     ).map((p) => ({
       ...p,
       seguimientos: segMap.get(p.id) ?? [],
+      acciones_estructuradas: accMap.get(p.id) ?? [],
     }));
   } catch {
     return [];
@@ -1799,6 +1817,744 @@ export async function getNineBoxConfigWorkspace(): Promise<NineBoxConfigWorkspac
       preguntasBancoCount: pregRows.length,
       dimensionesSugeridas,
       usuariosMapa,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// =============================================================================
+// Etapa 4: Matriz Nine Box 3x3, Bandeja de Incompletos y Ficha de Talento
+// =============================================================================
+
+export interface NineBoxSnapshotConDetalle extends NineBoxSnapshot {
+  colaborador: Pick<
+    PadronColaborador,
+    "id" | "dni" | "nombres_apellidos" | "agencia_sede" | "puesto_actual" | "area"
+  > | null;
+  programa: Pick<
+    ProgramaTalento,
+    "id" | "codigo" | "nombre" | "puesto_origen" | "puesto_destino"
+  > | null;
+  ciclo: Pick<
+    EvaluacionCiclo,
+    "id" | "codigo" | "nombre" | "estado" | "tipo" | "fecha_inicio" | "fecha_fin"
+  > | null;
+  evaluador_nombre: string | null;
+  ajustado_por_nombre: string | null;
+  tiene_alerta_critica: boolean;
+}
+
+export interface NineBoxWorkspaceData {
+  snapshots: NineBoxSnapshotConDetalle[];
+  programas: Pick<
+    ProgramaTalento,
+    "id" | "codigo" | "nombre" | "estado" | "puesto_destino"
+  >[];
+  ciclos: Pick<
+    EvaluacionCiclo,
+    "id" | "programa_id" | "codigo" | "nombre" | "estado" | "tipo"
+  >[];
+  competencias: CompetenciaMaestra[];
+  rol: RolUsuario;
+  agenciaSede: string | null;
+}
+
+function hasAlertaEnDetalleInstrumento(detalle: unknown): boolean {
+  if (!detalle || typeof detalle !== "object") return false;
+  for (const val of Object.values(detalle as Record<string, unknown>)) {
+    if (
+      val &&
+      typeof val === "object" &&
+      (val as Record<string, unknown>).tiene_alerta_critica === true
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function getNineBoxWorkspaceData(): Promise<NineBoxWorkspaceData | null> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
+
+    const { data: me } = await supabase
+      .from("usuarios_sistema")
+      .select("id, rol, agencia_sede, activo")
+      .eq("auth_user_id", user.id)
+      .maybeSingle();
+
+    if (
+      !me?.activo ||
+      !["admin", "desarrollador", "evaluador"].includes(String(me.rol))
+    ) {
+      return null;
+    }
+
+    const rol = me.rol as RolUsuario;
+    const agenciaSede = (me.agencia_sede as string | null) ?? null;
+
+    const [snapsRes, progsRes, ciclosRes, compsRes, usersRes] =
+      await Promise.all([
+        supabase
+          .from("nine_box_snapshots")
+          .select(
+            `
+            *,
+            colaborador:padron_colaboradores (id, dni, nombres_apellidos, agencia_sede, puesto_actual, area),
+            programa:programas_talento (id, codigo, nombre, puesto_origen, puesto_destino),
+            ciclo:evaluacion_ciclos (id, codigo, nombre, estado, tipo, fecha_inicio, fecha_fin)
+          `,
+          )
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("programas_talento")
+          .select("id, codigo, nombre, estado, puesto_destino")
+          .order("estado", { ascending: true })
+          .order("codigo", { ascending: true }),
+        supabase
+          .from("evaluacion_ciclos")
+          .select("id, programa_id, codigo, nombre, estado, tipo")
+          .order("fecha_inicio", { ascending: false }),
+        rol === "evaluador"
+          ? Promise.resolve({ data: [] as CompetenciaMaestra[] })
+          : supabase
+              .from("competencias_maestras")
+              .select("*")
+              .order("codigo", { ascending: true }),
+        rol === "evaluador"
+          ? Promise.resolve({
+              data: [] as Array<{
+                id: string;
+                nombre_completo: string | null;
+                email: string | null;
+              }>,
+            })
+          : supabase
+              .from("usuarios_sistema")
+              .select("id, nombre_completo, email"),
+      ]);
+
+    const userMap = new Map<string, string>();
+    for (const u of usersRes.data ?? []) {
+      userMap.set(
+        String(u.id),
+        String(u.nombre_completo ?? "").trim() || String(u.email ?? ""),
+      );
+    }
+
+    const rawSnaps = (snapsRes.data ?? []) as Array<Record<string, unknown>>;
+    const snapshots: NineBoxSnapshotConDetalle[] = [];
+    for (const raw of rawSnaps) {
+      // Defensa en profundidad para evaluador además de RLS
+      if (rol === "evaluador") {
+        const matchEval = raw.evaluador_snapshot_id === me.id;
+        const matchAgencia =
+          Boolean(agenciaSede) && raw.agencia_snapshot === agenciaSede;
+        if (!matchEval && !matchAgencia) continue;
+      }
+
+      const colab = Array.isArray(raw.colaborador)
+        ? raw.colaborador[0]
+        : raw.colaborador;
+      const prog = Array.isArray(raw.programa) ? raw.programa[0] : raw.programa;
+      const ciclo = Array.isArray(raw.ciclo) ? raw.ciclo[0] : raw.ciclo;
+
+      snapshots.push({
+        ...(raw as unknown as NineBoxSnapshot),
+        colaborador: (colab ?? null) as NineBoxSnapshotConDetalle["colaborador"],
+        programa: (prog ?? null) as NineBoxSnapshotConDetalle["programa"],
+        ciclo: (ciclo ?? null) as NineBoxSnapshotConDetalle["ciclo"],
+        evaluador_nombre: raw.evaluador_snapshot_id
+          ? userMap.get(String(raw.evaluador_snapshot_id)) ?? null
+          : null,
+        ajustado_por_nombre: raw.ajustado_por
+          ? userMap.get(String(raw.ajustado_por)) ?? null
+          : null,
+        tiene_alerta_critica: hasAlertaEnDetalleInstrumento(
+          raw.detalle_por_instrumento,
+        ),
+      });
+    }
+
+    return {
+      snapshots,
+      programas: (progsRes.data ?? []) as NineBoxWorkspaceData["programas"],
+      ciclos: (ciclosRes.data ?? []) as NineBoxWorkspaceData["ciclos"],
+      competencias: (compsRes.data ?? []) as CompetenciaMaestra[],
+      rol,
+      agenciaSede,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface TalentoUnificadoRow {
+  id: string;
+  colaborador_id: string;
+  origen: "snapshot" | "legacy";
+  nombre_completo: string;
+  dni: string;
+  agencia_sede: string;
+  puesto_actual: string;
+  puesto_objetivo: string;
+  potencial_pct: number | null;
+  desempeno_pct: number | null;
+  riesgo_barreras_pct: number | null;
+  cuadrante: string | null;
+  readiness: string | null;
+  brecha: string | null;
+  estado_completitud: string | null;
+  ajustado_manual: boolean;
+}
+
+export async function getTalentoUnificado(
+  rol: RolUsuario,
+): Promise<TalentoUnificadoRow[]> {
+  try {
+    await io();
+    if (rol === "postulante") return [];
+
+    const [ws, legacy] = await Promise.all([
+      getNineBoxWorkspaceData(),
+      rol === "evaluador" ? Promise.resolve([]) : getResultadosTalento(),
+    ]);
+
+    const rows: TalentoUnificadoRow[] = [];
+    const seenColab = new Set<string>();
+
+    for (const s of ws?.snapshots ?? []) {
+      if (!s.es_vigente) continue;
+      seenColab.add(s.colaborador_id);
+      rows.push({
+        id: s.id,
+        colaborador_id: s.colaborador_id,
+        origen: "snapshot",
+        nombre_completo: s.colaborador?.nombres_apellidos ?? "Colaborador",
+        dni: s.colaborador?.dni ?? "",
+        agencia_sede: s.agencia_snapshot ?? s.colaborador?.agencia_sede ?? "Sin agencia",
+        puesto_actual: s.colaborador?.puesto_actual ?? "—",
+        puesto_objetivo: s.programa?.puesto_destino ?? "—",
+        potencial_pct: s.potencial_pct,
+        desempeno_pct: s.desempeno_pct,
+        riesgo_barreras_pct: s.riesgo_barreras_pct,
+        cuadrante: s.cuadrante_ajustado ?? s.cuadrante_calculado,
+        readiness: s.readiness_ajustado ?? s.readiness_calculado,
+        brecha: null,
+        estado_completitud: s.estado_completitud,
+        ajustado_manual: Boolean(s.cuadrante_ajustado || s.readiness_ajustado),
+      });
+    }
+
+    for (const r of legacy) {
+      if (seenColab.has(r.colaborador_id)) continue;
+      rows.push({
+        id: r.id,
+        colaborador_id: r.colaborador_id,
+        origen: "legacy",
+        nombre_completo: r.colaborador?.nombres_apellidos ?? "Colaborador",
+        dni: r.colaborador?.dni ?? "",
+        agencia_sede: r.colaborador?.agencia_sede ?? "Sin agencia",
+        puesto_actual: r.colaborador?.puesto_actual ?? "—",
+        puesto_objetivo: r.puesto_objetivo,
+        potencial_pct: r.potencial_pct,
+        desempeno_pct: r.desempeno_pct,
+        riesgo_barreras_pct: r.riesgo_barreras_pct ?? null,
+        cuadrante: r.cuadrante_nine_box,
+        readiness: r.readiness,
+        brecha: r.brecha,
+        estado_completitud: null,
+        ajustado_manual: r.ajustado_manual,
+      });
+    }
+
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+export interface AsignacionEvaluacionFicha {
+  id: string;
+  codigo: string;
+  nombre: string;
+  estado: string;
+  puntaje_bruto_pct: number | null;
+  puntaje_normalizado_pct: number | null;
+  puntaje_riesgo_pct: number | null;
+  puntaje_favorable_pct: number | null;
+  min_posible: number | null;
+  max_posible: number | null;
+  puntaje_bruto_obtenido: number | null;
+  tiene_alerta_critica: boolean;
+  notas_evidencia: string | null;
+  resumen_scoring: Record<string, unknown>;
+}
+
+export interface FichaTalentoData {
+  colaborador: Pick<
+    PadronColaborador,
+    "id" | "dni" | "nombres_apellidos" | "agencia_sede" | "puesto_actual" | "area"
+  >;
+  snapshots: NineBoxSnapshotConDetalle[];
+  snapshotActivo: NineBoxSnapshotConDetalle | null;
+  resultadoLegacy: ResultadoTalento | null;
+  asignaciones: AsignacionEvaluacionFicha[];
+  competencias: CompetenciaMaestra[];
+  perfilesObjetivo: PerfilObjetivoCompetencia[];
+  planes: Array<{
+    id: string;
+    estado: string;
+    avance_pct: number;
+    brecha_objetivo: string | null;
+    acciones: PdiAccion[];
+  }>;
+  usuariosMapa: Record<string, string>;
+  rol: RolUsuario;
+}
+
+export type FichaTalentoLoadResult =
+  | { status: "ok"; data: FichaTalentoData }
+  | { status: "forbidden" }
+  | { status: "not_found" };
+
+export async function getFichaTalentoData(
+  colaboradorId: string,
+): Promise<FichaTalentoLoadResult> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return { status: "forbidden" };
+
+    const { data: me } = await supabase
+      .from("usuarios_sistema")
+      .select("id, rol, agencia_sede, activo")
+      .eq("auth_user_id", user.id)
+      .maybeSingle();
+
+    if (
+      !me?.activo ||
+      !["admin", "desarrollador", "evaluador"].includes(String(me.rol))
+    ) {
+      return { status: "forbidden" };
+    }
+
+    const rol = me.rol as RolUsuario;
+    const agenciaSede = (me.agencia_sede as string | null) ?? null;
+
+    const { data: colab } = await supabase
+      .from("padron_colaboradores")
+      .select("id, dni, nombres_apellidos, agencia_sede, puesto_actual, area, encargado_id")
+      .eq("id", colaboradorId)
+      .maybeSingle();
+
+    if (!colab) {
+      return { status: "not_found" };
+    }
+
+    const [snapsRes, legacyRes, asigsRes, planesRes, compRes, usersRes] =
+      await Promise.all([
+        supabase
+          .from("nine_box_snapshots")
+          .select(
+            `
+            *,
+            programa:programas_talento (id, codigo, nombre, puesto_origen, puesto_destino),
+            ciclo:evaluacion_ciclos (id, codigo, nombre, estado, tipo, fecha_inicio, fecha_fin)
+          `,
+          )
+          .eq("colaborador_id", colaboradorId)
+          .order("created_at", { ascending: false }),
+        rol === "evaluador"
+          ? Promise.resolve({ data: null })
+          : supabase
+              .from("resultados_talento")
+              .select("*")
+              .eq("colaborador_id", colaboradorId)
+              .order("updated_at", { ascending: false })
+              .limit(1)
+              .maybeSingle(),
+        supabase
+          .from("evaluaciones_asignaciones")
+          .select(
+            `
+            id,
+            estado,
+            puntaje_bruto_obtenido,
+            min_posible,
+            max_posible,
+            puntaje_bruto_pct,
+            puntaje_normalizado_pct,
+            puntaje_riesgo_pct,
+            puntaje_favorable_pct,
+            tiene_alerta_critica,
+            notas_evidencia,
+            resumen_scoring,
+            instrumento:evaluaciones_instrumentos (codigo, nombre)
+          `,
+          )
+          .eq("colaborador_id", colaboradorId)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("planes_desarrollo")
+          .select("id, estado, avance_pct, brecha_objetivo")
+          .eq("colaborador_id", colaboradorId)
+          .order("created_at", { ascending: false }),
+        rol === "evaluador"
+          ? Promise.resolve({ data: [] as CompetenciaMaestra[] })
+          : supabase
+              .from("competencias_maestras")
+              .select("*")
+              .order("codigo", { ascending: true }),
+        rol === "evaluador"
+          ? Promise.resolve({
+              data: [] as Array<{
+                id: string;
+                nombre_completo: string | null;
+                email: string | null;
+              }>,
+            })
+          : supabase
+              .from("usuarios_sistema")
+              .select("id, nombre_completo, email"),
+      ]);
+
+    const usuariosMapa: Record<string, string> = {};
+    for (const u of usersRes.data ?? []) {
+      usuariosMapa[String(u.id)] =
+        String(u.nombre_completo ?? "").trim() || String(u.email ?? "");
+    }
+
+    const rawSnaps = (snapsRes.data ?? []) as Array<Record<string, unknown>>;
+    const snapshots: NineBoxSnapshotConDetalle[] = [];
+    for (const raw of rawSnaps) {
+      if (rol === "evaluador") {
+        const matchEval = raw.evaluador_snapshot_id === me.id;
+        const matchAgencia =
+          Boolean(agenciaSede) && raw.agencia_snapshot === agenciaSede;
+        if (!matchEval && !matchAgencia) continue;
+      }
+      const prog = Array.isArray(raw.programa) ? raw.programa[0] : raw.programa;
+      const ciclo = Array.isArray(raw.ciclo) ? raw.ciclo[0] : raw.ciclo;
+      snapshots.push({
+        ...(raw as unknown as NineBoxSnapshot),
+        colaborador: {
+          id: colab.id,
+          dni: colab.dni,
+          nombres_apellidos: colab.nombres_apellidos,
+          agencia_sede: colab.agencia_sede,
+          puesto_actual: colab.puesto_actual,
+          area: colab.area,
+        },
+        programa: (prog ?? null) as NineBoxSnapshotConDetalle["programa"],
+        ciclo: (ciclo ?? null) as NineBoxSnapshotConDetalle["ciclo"],
+        evaluador_nombre: raw.evaluador_snapshot_id
+          ? usuariosMapa[String(raw.evaluador_snapshot_id)] ?? null
+          : null,
+        ajustado_por_nombre: raw.ajustado_por
+          ? usuariosMapa[String(raw.ajustado_por)] ?? null
+          : null,
+        tiene_alerta_critica: hasAlertaEnDetalleInstrumento(
+          raw.detalle_por_instrumento,
+        ),
+      });
+    }
+
+    // Defensa en profundidad: si evaluador no tiene ni el colaborador en su agencia ni snapshots asignados
+    if (rol === "evaluador") {
+      const enAgencia =
+        colab.encargado_id === me.id ||
+        (Boolean(agenciaSede) && colab.agencia_sede === agenciaSede);
+      if (!enAgencia && snapshots.length === 0) {
+        return { status: "not_found" };
+      }
+    }
+
+    const snapshotActivo =
+      snapshots.find((s) => s.es_vigente) ?? snapshots[0] ?? null;
+
+    let perfilesObjetivo: PerfilObjetivoCompetencia[] = [];
+    if (rol !== "evaluador" && snapshotActivo?.programa_id) {
+      const { data: perfRows } = await supabase
+        .from("perfiles_objetivo_competencias")
+        .select("*")
+        .eq("programa_id", snapshotActivo.programa_id)
+        .eq("activo", true);
+      perfilesObjetivo = (perfRows ?? []) as PerfilObjetivoCompetencia[];
+    }
+
+    const planIds = (planesRes.data ?? []).map((p) => String(p.id));
+    const accionesPorPlan = new Map<string, PdiAccion[]>();
+    if (planIds.length > 0) {
+      const { data: accRows } = await supabase
+        .from("pdi_acciones")
+        .select("*")
+        .in("plan_id", planIds)
+        .order("fecha_objetivo", { ascending: true });
+      for (const a of (accRows ?? []) as PdiAccion[]) {
+        const list = accionesPorPlan.get(a.plan_id) ?? [];
+        list.push(a);
+        accionesPorPlan.set(a.plan_id, list);
+      }
+    }
+
+    const asignaciones: AsignacionEvaluacionFicha[] = (asigsRes.data ?? []).map(
+      (a) => {
+        const inst = Array.isArray(a.instrumento)
+          ? a.instrumento[0]
+          : a.instrumento;
+        return {
+          id: String(a.id),
+          codigo: String(inst?.codigo ?? "EVA"),
+          nombre: String(inst?.nombre ?? "Evaluación"),
+          estado: String(a.estado),
+          puntaje_bruto_pct:
+            a.puntaje_bruto_pct !== null && a.puntaje_bruto_pct !== undefined
+              ? Number(a.puntaje_bruto_pct)
+              : null,
+          puntaje_normalizado_pct:
+            a.puntaje_normalizado_pct !== null &&
+            a.puntaje_normalizado_pct !== undefined
+              ? Number(a.puntaje_normalizado_pct)
+              : null,
+          puntaje_riesgo_pct:
+            a.puntaje_riesgo_pct !== null && a.puntaje_riesgo_pct !== undefined
+              ? Number(a.puntaje_riesgo_pct)
+              : null,
+          puntaje_favorable_pct:
+            a.puntaje_favorable_pct !== null &&
+            a.puntaje_favorable_pct !== undefined
+              ? Number(a.puntaje_favorable_pct)
+              : null,
+          min_posible:
+            a.min_posible !== null && a.min_posible !== undefined
+              ? Number(a.min_posible)
+              : null,
+          max_posible:
+            a.max_posible !== null && a.max_posible !== undefined
+              ? Number(a.max_posible)
+              : null,
+          puntaje_bruto_obtenido:
+            a.puntaje_bruto_obtenido !== null &&
+            a.puntaje_bruto_obtenido !== undefined
+              ? Number(a.puntaje_bruto_obtenido)
+              : null,
+          tiene_alerta_critica: Boolean(a.tiene_alerta_critica),
+          notas_evidencia: (a.notas_evidencia as string | null) ?? null,
+          resumen_scoring:
+            (a.resumen_scoring as Record<string, unknown> | null) ?? {},
+        };
+      },
+    );
+
+    return {
+      status: "ok",
+      data: {
+        colaborador: {
+          id: colab.id,
+          dni: colab.dni,
+          nombres_apellidos: colab.nombres_apellidos,
+          agencia_sede: colab.agencia_sede,
+          puesto_actual: colab.puesto_actual,
+          area: colab.area,
+        },
+        snapshots,
+        snapshotActivo,
+        resultadoLegacy: (legacyRes.data as ResultadoTalento | null) ?? null,
+        asignaciones,
+        competencias: (compRes.data ?? []) as CompetenciaMaestra[],
+        perfilesObjetivo,
+        planes: (planesRes.data ?? []).map((p) => ({
+          id: String(p.id),
+          estado: String(p.estado),
+          avance_pct: Number(p.avance_pct ?? 0),
+          brecha_objetivo: (p.brecha_objetivo as string | null) ?? null,
+          acciones: accionesPorPlan.get(String(p.id)) ?? [],
+        })),
+        usuariosMapa,
+        rol,
+      },
+    };
+  } catch {
+    return { status: "not_found" };
+  }
+}
+
+export async function getCatalogosParaPdi(): Promise<{
+  competencias: CompetenciaMaestra[];
+  staffUsuarios: Array<{ id: string; nombre_completo: string; email: string }>;
+}> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const [compRes, usersRes] = await Promise.all([
+      supabase
+        .from("competencias_maestras")
+        .select("*")
+        .eq("activa", true)
+        .order("codigo", { ascending: true }),
+      supabase
+        .from("usuarios_sistema")
+        .select("id, nombre_completo, email")
+        .eq("activo", true)
+        .in("rol", ["admin", "desarrollador", "evaluador"])
+        .order("nombre_completo", { ascending: true }),
+    ]);
+
+    return {
+      competencias: (compRes.data ?? []) as CompetenciaMaestra[],
+      staffUsuarios: (usersRes.data ?? []) as Array<{
+        id: string;
+        nombre_completo: string;
+        email: string;
+      }>,
+    };
+  } catch {
+    return { competencias: [], staffUsuarios: [] };
+  }
+}
+
+// =============================================================================
+// Etapa 5: Ciclos de Reevaluación y KPIs Operativos Externos
+// =============================================================================
+
+export interface CicloResumenItem extends EvaluacionCiclo {
+  programa_codigo: string;
+  programa_nombre: string;
+  programa_tiene_config_validada: boolean;
+  total_snapshots: number;
+  total_kpis: number;
+}
+
+export interface KpiOperativoDetalle extends ParticipanteKpiOperativo {
+  colaborador: Pick<
+    PadronColaborador,
+    "id" | "dni" | "nombres_apellidos" | "agencia_sede"
+  > | null;
+}
+
+export interface CiclosYKpisWorkspaceData {
+  ciclos: CicloResumenItem[];
+  programas: Pick<
+    ProgramaTalento,
+    "id" | "codigo" | "nombre" | "estado"
+  >[];
+  kpis: KpiOperativoDetalle[];
+  rol: RolUsuario;
+}
+
+export async function getCiclosYKpisWorkspaceData(): Promise<CiclosYKpisWorkspaceData | null> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
+
+    const { data: me } = await supabase
+      .from("usuarios_sistema")
+      .select("rol, activo")
+      .eq("auth_user_id", user.id)
+      .maybeSingle();
+
+    if (!me?.activo || (me.rol !== "admin" && me.rol !== "desarrollador")) {
+      return null;
+    }
+
+    const [ciclosRes, progsRes, cfgsRes, snapsRes, kpisRes] = await Promise.all([
+      supabase
+        .from("evaluacion_ciclos")
+        .select("*")
+        .order("fecha_inicio", { ascending: false })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("programas_talento")
+        .select("id, codigo, nombre, estado")
+        .order("estado", { ascending: true })
+        .order("codigo", { ascending: true }),
+      supabase
+        .from("nine_box_configuraciones")
+        .select("programa_id, estado_definicion")
+        .eq("estado_definicion", "validado"),
+      supabase.from("nine_box_snapshots").select("ciclo_id"),
+      supabase
+        .from("participantes_kpis_operativos")
+        .select(
+          `
+          *,
+          colaborador:padron_colaboradores (id, dni, nombres_apellidos, agencia_sede)
+        `,
+        )
+        .order("created_at", { ascending: false }),
+    ]);
+
+    const progMap = new Map(
+      (progsRes.data ?? []).map((p) => [
+        String(p.id),
+        { codigo: String(p.codigo), nombre: String(p.nombre) },
+      ]),
+    );
+
+    const progsValidadas = new Set(
+      (cfgsRes.data ?? []).map((c) => String(c.programa_id)),
+    );
+
+    const snapsPorCiclo = new Map<string, number>();
+    for (const s of snapsRes.data ?? []) {
+      const k = String(s.ciclo_id);
+      snapsPorCiclo.set(k, (snapsPorCiclo.get(k) ?? 0) + 1);
+    }
+
+    const kpisRaw = (kpisRes.data ?? []) as Array<Record<string, unknown>>;
+    const kpisPorCiclo = new Map<string, number>();
+    const kpis: KpiOperativoDetalle[] = [];
+    for (const row of kpisRaw) {
+      const cid = String(row.ciclo_id);
+      kpisPorCiclo.set(cid, (kpisPorCiclo.get(cid) ?? 0) + 1);
+      const colab = Array.isArray(row.colaborador)
+        ? row.colaborador[0]
+        : row.colaborador;
+      kpis.push({
+        ...(row as unknown as ParticipanteKpiOperativo),
+        porcentaje_cumplimiento: Number(row.porcentaje_cumplimiento ?? 0),
+        porcentaje_normalizado:
+          row.porcentaje_normalizado !== null &&
+          row.porcentaje_normalizado !== undefined
+            ? Number(row.porcentaje_normalizado)
+            : null,
+        colaborador: (colab ?? null) as KpiOperativoDetalle["colaborador"],
+      });
+    }
+
+    const ciclos: CicloResumenItem[] = (
+      (ciclosRes.data ?? []) as EvaluacionCiclo[]
+    ).map((c) => {
+      const prog = progMap.get(c.programa_id);
+      return {
+        ...c,
+        programa_codigo: prog?.codigo ?? c.programa_id,
+        programa_nombre: prog?.nombre ?? "",
+        programa_tiene_config_validada: progsValidadas.has(c.programa_id),
+        total_snapshots: snapsPorCiclo.get(c.id) ?? 0,
+        total_kpis: kpisPorCiclo.get(c.id) ?? 0,
+      };
+    });
+
+    return {
+      ciclos,
+      programas: (progsRes.data ?? []) as CiclosYKpisWorkspaceData["programas"],
+      kpis,
+      rol: me.rol as RolUsuario,
     };
   } catch {
     return null;

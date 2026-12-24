@@ -1,17 +1,24 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { ComparativaCiclos } from "@/components/nine-box/ComparativaCiclos";
 import { ConfigMetodologicaPanel } from "@/components/nine-box/ConfigMetodologicaPanel";
+import { KpisOperativosPanel } from "@/components/nine-box/KpisOperativosPanel";
+import { NineBoxWorkspace } from "@/components/nine-box/NineBoxWorkspace";
 import { ESTADO_CONFIG_BADGE } from "@/components/nine-box/config/form-helpers";
 import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
 import { checkModuleAccess } from "@/lib/auth";
 import {
+  getCiclosYKpisWorkspaceData,
   getNineBoxConfigWorkspace,
   getNineBoxEstadoResumen,
+  getNineBoxWorkspaceData,
   getResultadosTalento,
   getResultadosTalentoAuditoria,
   type NineBoxEstadoProgramaResumen,
 } from "@/lib/supabase/queries";
 import { NineBoxClient } from "./nine-box-client";
+
+type VistaNineBox = "matriz" | "ciclos" | "comparativa" | "config";
 
 function EstadoProgramasBar({
   resumen,
@@ -51,6 +58,47 @@ function EstadoProgramasBar({
   );
 }
 
+function TabsNineBox({
+  vista,
+  isAdmin,
+  isEvaluador,
+}: {
+  vista: VistaNineBox;
+  isAdmin: boolean;
+  isEvaluador: boolean;
+}) {
+  const linkClass = (active: boolean) =>
+    `rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+      active
+        ? "bg-[#232D5C] text-white"
+        : "border border-slate-200 bg-white text-[#3F3F3F] hover:bg-slate-50"
+    }`;
+
+  return (
+    <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <Link href="/nine-box?vista=matriz" className={linkClass(vista === "matriz")}>
+        Matriz y Calibración
+      </Link>
+      {!isEvaluador ? (
+        <Link href="/nine-box?vista=ciclos" className={linkClass(vista === "ciclos")}>
+          Ciclos y KPIs
+        </Link>
+      ) : null}
+      <Link
+        href="/nine-box?vista=comparativa"
+        className={linkClass(vista === "comparativa")}
+      >
+        Comparativa Ciclos
+      </Link>
+      {isAdmin ? (
+        <Link href="/nine-box?vista=config" className={linkClass(vista === "config")}>
+          Configuración Metodológica
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
 async function NineBoxData({
   searchParams,
 }: {
@@ -68,91 +116,105 @@ async function NineBoxData({
 
   const sp = await searchParams;
   const isAdmin = access.rol === "admin";
-  const vista: "matriz" | "config" =
-    isAdmin && sp.vista === "config" ? "config" : "matriz";
+  const isEvaluador = access.rol === "evaluador";
+
+  let vista: VistaNineBox = "matriz";
+  if (sp.vista === "config" && isAdmin) vista = "config";
+  else if (sp.vista === "ciclos" && !isEvaluador) vista = "ciclos";
+  else if (sp.vista === "comparativa") vista = "comparativa";
 
   const estadoResumen = await getNineBoxEstadoResumen(access.rol);
 
-  // Evaluador: solo badge informativo de estado/versión sin acceso a calibración ni configuración
-  if (access.rol === "evaluador") {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          eyebrow="Gestión de Talento"
-          title="Nine Box"
-          description="Consulta de estado del programa. La calibración global y configuración metodológica son administradas por D&A."
-        />
-        <EstadoProgramasBar resumen={estadoResumen} />
-        <RoleRestrictedNotice
-          title="Vista acotada para Encargado de Agencia"
-          description="La configuración metodológica y la calibración global Nine Box son exclusivas del Administrador y Equipo D&A. La matriz 3×3 acotada a tu agencia se habilitará en la siguiente etapa."
-        />
-      </div>
-    );
-  }
-
-  const adminConfigData =
-    isAdmin && vista === "config" ? await getNineBoxConfigWorkspace() : null;
-
-  const [rows, auditoria] =
-    vista === "matriz"
-      ? await Promise.all([
-          getResultadosTalento(),
-          getResultadosTalentoAuditoria(),
-        ])
-      : [[], []];
-
-  return (
-    <div className="space-y-6">
+  const header = (
+    <>
       <PageHeader
         eyebrow="Gestión de Talento"
         title="Nine Box"
-        description="Audita la calidad de datos, visualiza la matriz 3×3 y calibra potencial, desempeño, Readiness y brechas con trazabilidad."
+        description={
+          isEvaluador
+            ? "Matriz 3×3 y comparativa histórica de solo lectura acotada exclusivamente a tu agencia."
+            : "Matriz 3×3 por programa y ciclo, KPIs externos, emisión atómica de snapshots, comparativa y configuración metodológica."
+        }
       />
-
       <EstadoProgramasBar resumen={estadoResumen} />
+      <TabsNineBox vista={vista} isAdmin={isAdmin} isEvaluador={isEvaluador} />
+    </>
+  );
 
-      {isAdmin ? (
-        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-          <Link
-            href="/nine-box?vista=matriz"
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
-              vista === "matriz"
-                ? "bg-[#232D5C] text-white"
-                : "border border-slate-200 bg-white text-[#3F3F3F] hover:bg-slate-50"
-            }`}
-          >
-            Matriz y Calibración
-          </Link>
-          <Link
-            href="/nine-box?vista=config"
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
-              vista === "config"
-                ? "bg-[#232D5C] text-white"
-                : "border border-slate-200 bg-white text-[#3F3F3F] hover:bg-slate-50"
-            }`}
-          >
-            Configuración Metodológica
-          </Link>
-        </div>
-      ) : null}
-
-      {isAdmin && vista === "config" ? (
-        adminConfigData ? (
+  if (vista === "config" && isAdmin) {
+    const adminConfigData = await getNineBoxConfigWorkspace();
+    return (
+      <div className="space-y-6">
+        {header}
+        {adminConfigData ? (
           <ConfigMetodologicaPanel data={adminConfigData} />
         ) : (
           <RoleRestrictedNotice
             title="Configuración metodológica no disponible"
             description="No se pudo verificar el permiso de Administrador para cargar las versiones editables."
           />
-        )
-      ) : (
-        <NineBoxClient
-          initialRows={rows}
-          auditoria={auditoria}
-          rol={access.rol}
-        />
-      )}
+        )}
+      </div>
+    );
+  }
+
+  if (vista === "ciclos" && !isEvaluador) {
+    const ciclosData = await getCiclosYKpisWorkspaceData();
+    return (
+      <div className="space-y-6">
+        {header}
+        {ciclosData ? (
+          <KpisOperativosPanel data={ciclosData} />
+        ) : (
+          <RoleRestrictedNotice
+            title="Ciclos y KPIs restringido"
+            description="La gestión de ciclos y KPIs externos es exclusiva de Administrador y Equipo D&A."
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (vista === "comparativa") {
+    const wsData = await getNineBoxWorkspaceData();
+    return (
+      <div className="space-y-6">
+        {header}
+        {wsData ? <ComparativaCiclos data={wsData} /> : null}
+      </div>
+    );
+  }
+
+  const workspaceData = await getNineBoxWorkspaceData();
+  const [rows, auditoria] = isEvaluador
+    ? [[], []]
+    : await Promise.all([
+        getResultadosTalento(),
+        getResultadosTalentoAuditoria(),
+      ]);
+
+  return (
+    <div className="space-y-6">
+      {header}
+
+      {workspaceData ? (
+        <NineBoxWorkspace data={workspaceData} estadoResumen={estadoResumen} />
+      ) : null}
+
+      {!isEvaluador ? (
+        <details className="rounded-xl border border-slate-200 bg-white p-4">
+          <summary className="cursor-pointer text-xs font-semibold text-[#232D5C]">
+            Proyección legacy (resultados_talento) — {rows.length} registro(s)
+          </summary>
+          <div className="mt-4">
+            <NineBoxClient
+              initialRows={rows}
+              auditoria={auditoria}
+              rol={access.rol}
+            />
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }

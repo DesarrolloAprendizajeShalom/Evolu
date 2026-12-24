@@ -6,7 +6,14 @@ import {
   type MotivoDescarte,
 } from "@/lib/supabase/database.types";
 import {
+  CUADRANTES_NINE_BOX,
+  ESTADO_COMPLETITUD_LABELS,
+  READINESS_LABELS,
+} from "@/lib/nine-box/constants";
+import { compararSnapshots } from "@/lib/nine-box/engine";
+import {
   getBandejaAsignacionesParaRol,
+  getNineBoxWorkspaceData,
   getOportunidadesConRutas,
   getPostulacionesDetalle,
   getResultadosTalento,
@@ -43,13 +50,17 @@ export async function GET(request: NextRequest) {
   const filtroAgencia = (sp.get("agencia") ?? "").trim().toLowerCase();
   const filtroPuesto = (sp.get("puesto") ?? "").trim().toLowerCase();
   const filtroEstado = (sp.get("estado") ?? "").trim().toLowerCase();
+  const filtroProgramaId = (sp.get("programaId") ?? "").trim();
+  const filtroCicloBaseId = (sp.get("cicloBaseId") ?? "").trim();
+  const filtroCicloActualId = (sp.get("cicloActualId") ?? "").trim();
   const formato = (sp.get("formato") ?? "xlsx").trim().toLowerCase();
 
-  const [postRaw, oportunidades, asigRaw, resultadosRaw] = await Promise.all([
+  const [postRaw, oportunidades, asigRaw, resultadosRaw, nbWs] = await Promise.all([
     getPostulacionesDetalle(),
     getOportunidadesConRutas(),
     getBandejaAsignacionesParaRol(sysUser.rol),
     getResultadosTalento(),
+    getNineBoxWorkspaceData(),
   ]);
 
   const postulaciones = postRaw.filter((p) => {
@@ -323,6 +334,170 @@ export async function GET(request: NextRequest) {
     wb,
     XLSX.utils.json_to_sheet(nbRows),
     "Nine Box y Brechas",
+  );
+
+  // Hoja 5: Nine Box Snapshots (etiquetas canónicas desde constants.ts)
+  const labelCuadrante = (raw: string | null | undefined) => {
+    if (!raw) return "";
+    const found =
+      CUADRANTES_NINE_BOX.find((c) => c.codigo === raw) ??
+      CUADRANTES_NINE_BOX.find((c) => c.etiqueta.toLowerCase() === raw.toLowerCase());
+    return found ? found.etiqueta : raw;
+  };
+
+  const allSnapshots = (nbWs?.snapshots ?? []).filter((s) => {
+    if (filtroProgramaId && s.programa_id !== filtroProgramaId) return false;
+    if (filtroAgencia) {
+      const ag = (s.agencia_snapshot ?? s.colaborador?.agencia_sede ?? "").toLowerCase();
+      if (!ag.includes(filtroAgencia)) return false;
+    }
+    return true;
+  });
+
+  const snapSheetRows =
+    allSnapshots.length > 0
+      ? allSnapshots.map((s) => ({
+          Programa: safeExcelText(s.programa?.codigo ?? s.programa_id),
+          Ciclo: safeExcelText(s.ciclo?.codigo ?? s.ciclo_id),
+          Vigente: s.es_vigente ? "SI" : "NO",
+          DNI: safeExcelText(s.colaborador?.dni ?? ""),
+          Colaborador: safeExcelText(s.colaborador?.nombres_apellidos ?? ""),
+          Agencia: safeExcelText(s.agencia_snapshot ?? s.colaborador?.agencia_sede ?? ""),
+          Desempeno_Pct: s.desempeno_pct ?? "",
+          Potencial_Pct: s.potencial_pct ?? "",
+          Riesgo_Barreras_Pct: s.riesgo_barreras_pct ?? "",
+          Barreras_Favorable_Pct: s.barreras_favorable_pct ?? "",
+          Cuadrante_Calculado: safeExcelText(labelCuadrante(s.cuadrante_calculado)),
+          Cuadrante_Ajustado: safeExcelText(labelCuadrante(s.cuadrante_ajustado)),
+          Readiness_Calculado: s.readiness_calculado
+            ? READINESS_LABELS[s.readiness_calculado]
+            : "",
+          Readiness_Ajustado: s.readiness_ajustado
+            ? READINESS_LABELS[s.readiness_ajustado]
+            : "",
+          Estado_Completitud: ESTADO_COMPLETITUD_LABELS[s.estado_completitud],
+          Confianza_Evidencia_Pct: s.confianza_evidencia_pct ?? "",
+          Justificacion_Ajuste: safeExcelText(s.justificacion_ajuste ?? ""),
+        }))
+      : [
+          {
+            Programa: "",
+            Ciclo: "",
+            Vigente: "",
+            DNI: "",
+            Colaborador: "",
+            Agencia: "",
+            Desempeno_Pct: "",
+            Potencial_Pct: "",
+            Riesgo_Barreras_Pct: "",
+            Barreras_Favorable_Pct: "",
+            Cuadrante_Calculado: "",
+            Cuadrante_Ajustado: "",
+            Readiness_Calculado: "",
+            Readiness_Ajustado: "",
+            Estado_Completitud: "",
+            Confianza_Evidencia_Pct: "",
+            Justificacion_Ajuste: "",
+          },
+        ];
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(snapSheetRows),
+    "Nine Box Snapshots",
+  );
+
+  // Hoja 6: Comparativa Ciclos (usa compararSnapshots del motor puro)
+  let cBaseId = filtroCicloBaseId;
+  let cActualId = filtroCicloActualId;
+  if (!cBaseId || !cActualId) {
+    const ciclosConSnaps = Array.from(
+      new Set(allSnapshots.map((s) => s.ciclo_id)),
+    );
+    const orderedCiclos = (nbWs?.ciclos ?? []).filter(
+      (c) =>
+        (!filtroProgramaId || c.programa_id === filtroProgramaId) &&
+        ciclosConSnaps.includes(c.id),
+    );
+    if (!cActualId && orderedCiclos[0]) cActualId = orderedCiclos[0].id;
+    if (!cBaseId && orderedCiclos[1]) cBaseId = orderedCiclos[1].id;
+  }
+
+  const baseMap = new Map(
+    allSnapshots
+      .filter((s) => s.ciclo_id === cBaseId)
+      .map((s) => [s.colaborador_id, s]),
+  );
+  const compSheetRows =
+    cBaseId && cActualId
+      ? allSnapshots
+          .filter((s) => s.ciclo_id === cActualId)
+          .map((actual) => {
+            const anterior = baseMap.get(actual.colaborador_id) ?? null;
+            const cmp = anterior ? compararSnapshots(anterior, actual) : null;
+            return {
+              Programa: safeExcelText(actual.programa?.codigo ?? ""),
+              Ciclo_Base: safeExcelText(anterior?.ciclo?.codigo ?? ""),
+              Ciclo_Actual: safeExcelText(actual.ciclo?.codigo ?? ""),
+              DNI: safeExcelText(actual.colaborador?.dni ?? ""),
+              Colaborador: safeExcelText(actual.colaborador?.nombres_apellidos ?? ""),
+              Agencia: safeExcelText(
+                actual.agencia_snapshot ?? actual.colaborador?.agencia_sede ?? "",
+              ),
+              Delta_Desempeno_Pct: cmp?.delta_desempeno_pct ?? "",
+              Delta_Potencial_Pct: cmp?.delta_potencial_pct ?? "",
+              Delta_Riesgo_EVA002_Pct: cmp?.delta_riesgo_barreras_pct ?? "",
+              Delta_Confianza_Pct: cmp?.delta_confianza_evidencia_pct ?? "",
+              Cuadrante_Anterior: safeExcelText(
+                labelCuadrante(cmp?.cuadrante_anterior),
+              ),
+              Cuadrante_Actual: safeExcelText(
+                labelCuadrante(actual.cuadrante_ajustado ?? actual.cuadrante_calculado),
+              ),
+              Cambio_Cuadrante: cmp ? (cmp.cambio_cuadrante ? "SI" : "NO") : "NUEVO",
+              Readiness_Anterior: cmp?.readiness_anterior
+                ? READINESS_LABELS[cmp.readiness_anterior]
+                : "",
+              Readiness_Actual: (actual.readiness_ajustado ?? actual.readiness_calculado)
+                ? READINESS_LABELS[
+                    (actual.readiness_ajustado ?? actual.readiness_calculado)!
+                  ]
+                : "",
+              Cambio_Readiness: cmp ? (cmp.cambio_readiness ? "SI" : "NO") : "NUEVO",
+              Direccion_Progreso: cmp?.direccion_progreso ?? "no_comparable",
+            };
+          })
+      : [];
+
+  const compFinalRows =
+    compSheetRows.length > 0
+      ? compSheetRows
+      : [
+          {
+            Programa: "",
+            Ciclo_Base: "",
+            Ciclo_Actual: "",
+            DNI: "",
+            Colaborador: "",
+            Agencia: "",
+            Delta_Desempeno_Pct: "",
+            Delta_Potencial_Pct: "",
+            Delta_Riesgo_EVA002_Pct: "",
+            Delta_Confianza_Pct: "",
+            Cuadrante_Anterior: "",
+            Cuadrante_Actual: "",
+            Cambio_Cuadrante: "",
+            Readiness_Anterior: "",
+            Readiness_Actual: "",
+            Cambio_Readiness: "",
+            Direccion_Progreso: "",
+          },
+        ];
+
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(compFinalRows),
+    "Comparativa Ciclos",
   );
 
   const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;

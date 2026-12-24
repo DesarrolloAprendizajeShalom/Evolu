@@ -1,31 +1,44 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { SearchIcon } from "@/components/icons";
+import { resolveCuadranteDef } from "@/components/nine-box/NineBoxGrid3x3";
 import {
   BrechaBadge,
   EmptyTableRow,
   ReadinessBadge,
 } from "@/components/ui/primitives";
+import {
+  CUADRANTES_NINE_BOX,
+  ESTADO_COMPLETITUD_LABELS,
+  READINESS_LABELS,
+} from "@/lib/nine-box/constants";
 import type {
+  EstadoCompletitudSnapshot,
   NivelBrecha,
   Readiness,
-  ResultadoTalentoConColaborador,
+  RolUsuario,
 } from "@/lib/supabase/database.types";
+import type { TalentoUnificadoRow } from "@/lib/supabase/queries";
 
-const NINE_BOX_OPTIONS = [
-  "Alto Potencial / Alto Desempeño",
-  "Alto Potencial / Desempeño Medio",
-  "Potencial Medio / Alto Desempeño",
-  "Potencial Medio / Desempeño Medio",
-  "En Desarrollo",
-];
+function csvCell(value: unknown): string {
+  const raw = String(value ?? "");
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 export function TalentoClient({
   initialRows,
+  rol,
 }: {
-  initialRows: ResultadoTalentoConColaborador[];
+  initialRows: TalentoUnificadoRow[];
+  rol: RolUsuario;
 }) {
+  const router = useRouter();
+  const [isRefreshing, startTransition] = useTransition();
+
   const [search, setSearch] = useState("");
   const [puestoObjetivo, setPuestoObjetivo] = useState("");
   const [nineBox, setNineBox] = useState("");
@@ -37,28 +50,22 @@ export function TalentoClient({
     initialRows.forEach((row) => {
       if (row.puesto_objetivo) set.add(row.puesto_objetivo);
     });
-    return Array.from(set).sort();
-  }, [initialRows]);
-
-  const nineBoxValues = useMemo(() => {
-    const set = new Set<string>(NINE_BOX_OPTIONS);
-    initialRows.forEach((row) => {
-      if (row.cuadrante_nine_box) set.add(row.cuadrante_nine_box);
-    });
-    return Array.from(set);
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "es"));
   }, [initialRows]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return initialRows.filter((row) => {
-      const nombre = row.colaborador?.nombres_apellidos?.toLowerCase() ?? "";
-      const agencia = row.colaborador?.agencia_sede?.toLowerCase() ?? "";
-      const puestoActual = row.colaborador?.puesto_actual?.toLowerCase() ?? "";
+      const nombre = row.nombre_completo.toLowerCase();
+      const dni = row.dni.toLowerCase();
+      const agencia = row.agencia_sede.toLowerCase();
+      const puestoActual = row.puesto_actual.toLowerCase();
       const destino = row.puesto_objetivo.toLowerCase();
 
       if (
         query &&
         !nombre.includes(query) &&
+        !dni.includes(query) &&
         !agencia.includes(query) &&
         !puestoActual.includes(query) &&
         !destino.includes(query)
@@ -68,8 +75,9 @@ export function TalentoClient({
       if (puestoObjetivo && row.puesto_objetivo !== puestoObjetivo) {
         return false;
       }
-      if (nineBox && row.cuadrante_nine_box !== nineBox) {
-        return false;
+      if (nineBox) {
+        const def = resolveCuadranteDef(row.cuadrante);
+        if (!def || def.codigo !== nineBox) return false;
       }
       if (readiness && row.readiness !== readiness) {
         return false;
@@ -93,8 +101,95 @@ export function TalentoClient({
     setBrecha("");
   };
 
+  const handleRefresh = () => {
+    startTransition(() => {
+      router.refresh();
+    });
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      "Colaborador",
+      "DNI",
+      "Agencia / Sede",
+      "Puesto actual",
+      "Puesto objetivo",
+      "Potencial (%)",
+      "Desempeño (%)",
+      "Riesgo EVA-002 (%)",
+      "Cuadrante Nine Box",
+      "Readiness",
+      "Brecha",
+      "Completitud",
+      "Ajuste manual",
+      "Fuente",
+    ];
+    const lines = [
+      headers.map(csvCell).join(";"),
+      ...filtered.map((row) => {
+        const cuadLabel = resolveCuadranteDef(row.cuadrante)?.etiqueta ?? row.cuadrante ?? "";
+        const readLabel = row.readiness
+          ? READINESS_LABELS[row.readiness as Readiness] ?? row.readiness
+          : "";
+        const compLabel = row.estado_completitud
+          ? ESTADO_COMPLETITUD_LABELS[row.estado_completitud as EstadoCompletitudSnapshot] ?? row.estado_completitud
+          : "";
+        return [
+          row.nombre_completo,
+          row.dni,
+          row.agencia_sede,
+          row.puesto_actual,
+          row.puesto_objetivo,
+          row.potencial_pct ?? "",
+          row.desempeno_pct ?? "",
+          row.riesgo_barreras_pct ?? "",
+          cuadLabel,
+          readLabel,
+          row.brecha ?? "",
+          compLabel,
+          row.ajustado_manual ? "Sí" : "No",
+          row.origen,
+        ]
+          .map(csvCell)
+          .join(";");
+      }),
+    ];
+
+    const blob = new Blob([`\uFEFF${lines.join("\r\n")}`], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `evolu-talento-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-4">
+      {/* Acciones conectadas */}
+      <div className="flex flex-wrap items-center justify-end gap-2.5">
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          disabled={filtered.length === 0}
+          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-[#3F3F3F] shadow-2xs transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Exportar vista ({filtered.length})
+        </button>
+        <button
+          type="button"
+          onClick={handleRefresh}
+          disabled={isRefreshing}
+          className="rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349] disabled:opacity-60"
+        >
+          {isRefreshing ? "Actualizando..." : "Actualizar lectura"}
+        </button>
+      </div>
+
       {/* Barra de filtros */}
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
@@ -104,7 +199,7 @@ export function TalentoClient({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar colaborador o agencia..."
+              placeholder="Buscar colaborador, DNI o agencia..."
               className="w-full rounded-lg border border-slate-200 bg-slate-50/50 py-2 pr-3 pl-9 text-sm text-[#3F3F3F] outline-none transition focus:border-[#232D5C] focus:bg-white"
             />
           </div>
@@ -130,9 +225,9 @@ export function TalentoClient({
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
           >
             <option value="">Nine Box (Todos)</option>
-            {nineBoxValues.map((box) => (
-              <option key={box} value={box}>
-                {box}
+            {CUADRANTES_NINE_BOX.map((box) => (
+              <option key={box.codigo} value={box.codigo}>
+                {box.etiqueta}
               </option>
             ))}
           </select>
@@ -144,10 +239,13 @@ export function TalentoClient({
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
           >
             <option value="">Readiness (Todos)</option>
-            <option value="ready_now">Ready Now</option>
-            <option value="ready_soon">Ready Soon</option>
-            <option value="ready_later">Ready Later</option>
-            <option value="not_ready">Not Ready</option>
+            {(["ready_now", "ready_soon", "ready_later", "not_ready"] as const).map(
+              (r) => (
+                <option key={r} value={r}>
+                  {READINESS_LABELS[r]}
+                </option>
+              ),
+            )}
           </select>
 
           <select
@@ -166,8 +264,8 @@ export function TalentoClient({
         <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
           <span>
             Mostrando <strong className="text-slate-800">{filtered.length}</strong>{" "}
-            de {initialRows.length} registros en{" "}
-            <code className="font-mono">resultados_talento</code>
+            de {initialRows.length} colaborador(es)
+            {rol === "evaluador" ? " en tu agencia" : ""}
           </span>
           {hasFilters ? (
             <button
@@ -195,12 +293,13 @@ export function TalentoClient({
                 <th className="px-4 py-3.5">Nine Box</th>
                 <th className="px-4 py-3.5">Readiness</th>
                 <th className="px-4 py-3.5">Brecha</th>
+                <th className="px-4 py-3.5 text-right">Ficha</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
               {filtered.length === 0 ? (
                 <EmptyTableRow
-                  colSpan={8}
+                  colSpan={9}
                   title={
                     initialRows.length === 0
                       ? "Sin resultados de talento registrados todavía"
@@ -208,53 +307,68 @@ export function TalentoClient({
                   }
                   description={
                     initialRows.length === 0
-                      ? "Cuando ejecutes supabase/schema.sql y cargues resultados en public.resultados_talento, aparecerán automáticamente en esta vista."
+                      ? "Cuando existan snapshots en nine_box_snapshots o resultados consolidados, aparecerán automáticamente en esta vista."
                       : "Ajusta o limpia los filtros de búsqueda para ver otros resultados."
                   }
                 />
               ) : (
-                filtered.map((row) => (
-                  <tr
-                    key={row.id}
-                    className="transition-colors hover:bg-slate-50/70"
-                  >
-                    <td className="px-5 py-3.5">
-                      <p className="font-semibold text-[#3F3F3F]">
-                        {row.colaborador?.nombres_apellidos ?? "Colaborador"}
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {row.colaborador?.agencia_sede ?? "Sin agencia"}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3.5 text-[#3F3F3F]/80">
-                      {row.colaborador?.puesto_actual ?? "—"}
-                    </td>
-                    <td className="px-4 py-3.5 font-medium text-[#232D5C]">
-                      {row.puesto_objetivo}
-                    </td>
-                    <td className="px-4 py-3.5 text-right font-semibold text-[#3F3F3F]">
-                      {row.potencial_pct !== null
-                        ? `${Number(row.potencial_pct).toFixed(0)}%`
-                        : "—"}
-                    </td>
-                    <td className="px-4 py-3.5 text-right font-semibold text-[#3F3F3F]">
-                      {row.desempeno_pct !== null
-                        ? `${Number(row.desempeno_pct).toFixed(0)}%`
-                        : "—"}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-700">
-                      {row.cuadrante_nine_box ?? (
-                        <span className="text-slate-400">Por calibrar</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <ReadinessBadge value={row.readiness} />
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <BrechaBadge value={row.brecha} />
-                    </td>
-                  </tr>
-                ))
+                filtered.map((row) => {
+                  const cuadLabel = resolveCuadranteDef(row.cuadrante)?.etiqueta;
+                  return (
+                    <tr
+                      key={`${row.origen}-${row.id}`}
+                      className="transition-colors hover:bg-slate-50/70"
+                    >
+                      <td className="px-5 py-3.5">
+                        <Link
+                          href={`/talento/${row.colaborador_id}`}
+                          className="font-semibold text-[#232D5C] hover:underline"
+                        >
+                          {row.nombre_completo}
+                        </Link>
+                        <p className="text-xs text-slate-500">
+                          {row.agencia_sede}
+                          {row.ajustado_manual ? " · Ajustado" : ""}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-[#3F3F3F]/80">
+                        {row.puesto_actual}
+                      </td>
+                      <td className="px-4 py-3.5 font-medium text-[#232D5C]">
+                        {row.puesto_objetivo}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-semibold text-[#3F3F3F]">
+                        {row.potencial_pct !== null
+                          ? `${Number(row.potencial_pct).toFixed(0)}%`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-semibold text-[#3F3F3F]">
+                        {row.desempeno_pct !== null
+                          ? `${Number(row.desempeno_pct).toFixed(0)}%`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3.5 text-slate-700">
+                        {cuadLabel ?? (
+                          <span className="text-slate-400">Por calibrar</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <ReadinessBadge value={row.readiness as Readiness | null} />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <BrechaBadge value={row.brecha as NivelBrecha | null} />
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <Link
+                          href={`/talento/${row.colaborador_id}`}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-[#232D5C] hover:bg-slate-50"
+                        >
+                          Ver ficha
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

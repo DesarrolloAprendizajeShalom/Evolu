@@ -1027,3 +1027,12 @@ CREATE POLICY "rutas_select_by_role"
 -- pdi_acciones. Agrega columnas aditivas nullable ciclo_id en
 -- evaluaciones_asignaciones y snapshot_vigente_id/ciclo_id en resultados_talento.
 -- Semillas exclusivamente estructurales en estado 'pendiente_definicion'.
+
+-- =============================================================================
+-- 12. EVOLUCIÓN v9 (ETAPA 5): CICLOS, INMUTABILIDAD KPI, 3 ÍNDICES PARCIALES
+--     EN evaluaciones_asignaciones Y RPC emitir_nine_box_snapshot
+-- =============================================================================
+-- Ver migración completa en supabase/migrations/nine_box_etapa5_ciclos_kpis.sql
+-- Reemplaza uq_asignaciones_postulacion_instrumento por 3 índices parciales,
+-- protege participantes_kpis_operativos sobre ciclos cerrados y define el RPC
+-- atómico SECURITY INVOKER public.emitir_nine_box_snapshot(...).

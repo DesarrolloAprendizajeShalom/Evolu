@@ -9,6 +9,10 @@ import {
   KpiCard,
   ReadinessBadge,
 } from "@/components/ui/primitives";
+import {
+  CUADRANTES_NINE_BOX,
+  CUADRANTES_POR_EJES,
+} from "@/lib/nine-box/constants";
 import type {
   NivelBrecha,
   Readiness,
@@ -24,25 +28,31 @@ import {
 
 type RevisionStatus = "completo" | "por_revisar" | "sin_readiness";
 
-const NINE_BOX_GRID: Array<Array<{ label: string; tone: string }>> = [
-  [
-    { label: "Enigma", tone: "bg-indigo-50 border-indigo-200 text-indigo-900" },
-    { label: "Alto Potencial", tone: "bg-emerald-50/70 border-emerald-200 text-emerald-900" },
-    { label: "Estrella", tone: "bg-emerald-100/80 border-emerald-300 text-emerald-950" },
-  ],
-  [
-    { label: "Dilema", tone: "bg-amber-50 border-amber-200 text-amber-900" },
-    { label: "Colaborador Clave", tone: "bg-blue-50 border-blue-200 text-[#232D5C]" },
-    { label: "Alto Desempeño", tone: "bg-emerald-50 border-emerald-200 text-emerald-900" },
-  ],
-  [
-    { label: "Bajo Desempeño", tone: "bg-rose-50 border-[#E81C23]/30 text-[#E81C23]" },
-    { label: "Profesional Sólido", tone: "bg-slate-50 border-slate-200 text-[#3F3F3F]" },
-    { label: "Experto Confiable", tone: "bg-blue-50/60 border-blue-200 text-[#232D5C]" },
-  ],
-];
+const CELL_TONES_LEGACY: Record<string, string> = {
+  indigo: "bg-indigo-50 border-indigo-200 text-indigo-900",
+  emerald_soft: "bg-emerald-50/70 border-emerald-200 text-emerald-900",
+  emerald: "bg-emerald-100/80 border-emerald-300 text-emerald-950",
+  amber: "bg-amber-50 border-amber-200 text-amber-900",
+  navy: "bg-blue-50 border-blue-200 text-[#232D5C]",
+  emerald_light: "bg-emerald-50 border-emerald-200 text-emerald-900",
+  crimson: "bg-rose-50 border-[#E81C23]/30 text-[#E81C23]",
+  slate: "bg-slate-50 border-slate-200 text-[#3F3F3F]",
+  blue: "bg-blue-50/60 border-blue-200 text-[#232D5C]",
+};
 
-const ALL_CUADRANTES = NINE_BOX_GRID.flat().map((c) => c.label);
+const NINE_BOX_GRID: Array<Array<{ label: string; tone: string }>> = (
+  ["alto", "medio", "bajo"] as const
+).map((y) =>
+  (["bajo", "medio", "alto"] as const).map((x) => {
+    const def = CUADRANTES_POR_EJES[y][x];
+    return {
+      label: def.etiqueta,
+      tone: CELL_TONES_LEGACY[def.color_token] ?? "bg-slate-50 border-slate-200 text-[#3F3F3F]",
+    };
+  }),
+);
+
+const ALL_CUADRANTES = CUADRANTES_NINE_BOX.map((c) => c.etiqueta);
 
 function getRevisionStatus(row: ResultadoTalentoConColaborador): RevisionStatus {
   if (!row.cuadrante_nine_box) return "por_revisar";

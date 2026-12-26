@@ -15,13 +15,23 @@ export function getSafeRedirectPath(
     !next ||
     !next.startsWith("/") ||
     next.startsWith("//") ||
+    next.includes("\\") ||
+    /[\u0000-\u001F\u007F]/.test(next) ||
     next === "/login" ||
     next.startsWith("/login?") ||
     next.startsWith("/login/")
   ) {
     return fallback;
   }
-  return next;
+  try {
+    const parsed = new URL(next, "https://evolu.local");
+    if (parsed.origin !== "https://evolu.local") {
+      return fallback;
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return fallback;
+  }
 }
 
 /**

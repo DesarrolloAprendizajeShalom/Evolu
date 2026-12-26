@@ -16,6 +16,8 @@ export type AuthActionState = {
   error?: string;
 };
 
+const GENERIC_LOGIN_ERROR = "Usuario o contraseña incorrectos.";
+
 export async function signIn(
   _prevState: AuthActionState,
   formData: FormData,
@@ -38,8 +40,7 @@ export async function signIn(
     const doc = normalizeDni(rawIdentifier);
     if (!isValidDni(doc)) {
       return {
-        error:
-          "Documento inválido. Ingresa tu DNI de 8 dígitos o Carnet de Extranjería (con 00 iniciales).",
+        error: GENERIC_LOGIN_ERROR,
       };
     }
 
@@ -76,21 +77,14 @@ export async function signIn(
       if (resolvedUser) {
         email = resolvedUser.email;
 
-        if (!resolvedUser.activo) {
-          return {
-            error:
-              "Tu cuenta está desactivada. Comunícate con Desarrollo y Aprendizaje.",
-          };
-        }
-
+        // Evitar enumeración de cuentas desactivadas o status ERP antes de verificar contraseña
         if (
-          resolvedUser.rol !== "admin" &&
-          matchedPadron &&
-          !matchedPadron.activo_erp
+          !resolvedUser.activo ||
+          (resolvedUser.rol !== "admin" &&
+            matchedPadron &&
+            !matchedPadron.activo_erp)
         ) {
-          return {
-            error: `Tu estado actual en el padrón ERP (${matchedPadron.status_erp}) no habilita el acceso a EVOLU.`,
-          };
+          return { error: GENERIC_LOGIN_ERROR };
         }
 
         if (matchedPadron && !matchedPadron.usuario_id) {
@@ -104,14 +98,8 @@ export async function signIn(
           password === matchedPadron.dni ||
           normalizeDni(password) === matchedPadron.dni;
 
-        if (!docPasswordMatches) {
-          return { error: "Usuario o contraseña incorrectos." };
-        }
-
-        if (!matchedPadron.activo_erp) {
-          return {
-            error: `Tu ficha en el padrón figura con estado "${matchedPadron.status_erp}". Solo colaboradores activos pueden ingresar.`,
-          };
+        if (!docPasswordMatches || !matchedPadron.activo_erp) {
+          return { error: GENERIC_LOGIN_ERROR };
         }
 
         const { data: authCreated, error: authCreateError } =
@@ -131,7 +119,7 @@ export async function signIn(
           if (!msg.toLowerCase().includes("already")) {
             return {
               error:
-                "No se pudo habilitar tu acceso inicial. Comunícate con Desarrollo y Aprendizaje.",
+                "No se pudo completar el inicio de sesión. Comunícate con Desarrollo y Aprendizaje.",
             };
           }
           email = internalCandidateEmail;
@@ -154,7 +142,7 @@ export async function signIn(
             await adminClient.auth.admin.deleteUser(authCreated.user.id);
             return {
               error:
-                "No se pudo completar el registro de tu perfil en EVOLU. Intenta nuevamente.",
+                "No se pudo completar el inicio de sesión. Intenta nuevamente.",
             };
           }
 
@@ -179,25 +167,46 @@ export async function signIn(
 
   if (error || !data.user) {
     return {
-      error:
-        error?.message === "Invalid login credentials"
-          ? "Usuario o contraseña incorrectos."
-          : (error?.message ?? "No se pudo iniciar sesión."),
+      error: GENERIC_LOGIN_ERROR,
     };
   }
 
   const { data: sysUser } = await supabase
     .from("usuarios_sistema")
-    .select("activo, rol")
+    .select("id, dni, activo, rol")
     .eq("auth_user_id", data.user.id)
     .maybeSingle();
 
   if (sysUser && !sysUser.activo) {
     await supabase.auth.signOut();
     return {
-      error:
-        "Tu cuenta está desactivada. Comunícate con Desarrollo y Aprendizaje.",
+      error: GENERIC_LOGIN_ERROR,
     };
+  }
+
+  // Validar también activo_erp en login por correo (no solo por DNI)
+  if (sysUser && sysUser.rol !== "admin") {
+    try {
+      const adminClient = createAdminClient();
+      const { data: padronRow } = sysUser.dni
+        ? await adminClient
+            .from("padron_colaboradores")
+            .select("activo_erp")
+            .eq("dni", sysUser.dni)
+            .maybeSingle()
+        : await adminClient
+            .from("padron_colaboradores")
+            .select("activo_erp")
+            .eq("usuario_id", sysUser.id)
+            .maybeSingle();
+
+      if (padronRow && !padronRow.activo_erp) {
+        await supabase.auth.signOut();
+        return { error: GENERIC_LOGIN_ERROR };
+      }
+    } catch {
+      // Si adminClient no está disponible, continuar solo con usuarios_sistema.activo
+    }
   }
 
   const destination =

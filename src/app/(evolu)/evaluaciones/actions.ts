@@ -11,6 +11,11 @@ import {
   calcularPuntajeEvaluacion,
   type ScoringPregunta,
 } from "@/lib/evaluaciones/scoring";
+import {
+  buildSubmitEvalResponseForRole,
+  construirResumenScoring,
+} from "@/lib/evaluaciones/types";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   EvaluacionAlternativa,
   EvaluacionInstrumento,
@@ -73,7 +78,8 @@ export async function iniciarEvaluacionAction(
     }
 
     const nowIso = new Date().toISOString();
-    const { error } = await supabase
+    const adminClient = createAdminClient();
+    const { error } = await adminClient
       .from("evaluaciones_asignaciones")
       .update({
         respuestas_detalle: {
@@ -81,7 +87,8 @@ export async function iniciarEvaluacionAction(
           iniciado_at: nowIso,
         },
       })
-      .eq("id", asignacionId);
+      .eq("id", asignacionId)
+      .neq("estado", "completada");
 
     if (error) {
       return { ok: false, error: error.message };
@@ -163,27 +170,23 @@ export async function enviarEvaluacionAction(input: {
       };
     }
 
-    // 2. Cargar preguntas y alternativas activas desde BD (nunca confiar en puntajes del cliente)
-    const [{ data: pregRaw }, { data: altRaw }, { data: reglasRow }] =
-      await Promise.all([
-        supabase
-          .from("evaluaciones_preguntas")
-          .select("*")
-          .eq("instrumento_id", instrumento.id)
-          .eq("estado", "ACTIVA")
-          .order("orden", { ascending: true, nullsFirst: false })
-          .order("id_pregunta", { ascending: true }),
-        supabase
-          .from("evaluaciones_alternativas")
-          .select("*")
-          .eq("estado", "ACTIVA")
-          .order("orden", { ascending: true }),
-        supabase
-          .from("configuracion_modelo")
-          .select("valor")
-          .eq("clave", "reglas_calificacion")
-          .maybeSingle(),
-      ]);
+    // 2. Cargar preguntas y alternativas activas desde BD vía adminClient (tras validar pertenencia por RLS arriba;
+    //    nunca confiar en puntajes del cliente ni exponer puntaje directo a postulante/evaluador vía PostgREST).
+    const adminClient = createAdminClient();
+    const [{ data: pregRaw }, { data: rulesRow }] = await Promise.all([
+      adminClient
+        .from("evaluaciones_preguntas")
+        .select("*")
+        .eq("instrumento_id", instrumento.id)
+        .eq("estado", "ACTIVA")
+        .order("orden", { ascending: true, nullsFirst: false })
+        .order("id_pregunta", { ascending: true }),
+      adminClient
+        .from("configuracion_modelo")
+        .select("valor")
+        .eq("clave", "reglas_calificacion")
+        .maybeSingle(),
+    ]);
 
     const preguntasDb = (pregRaw as EvaluacionPregunta[] | null) ?? [];
     if (preguntasDb.length === 0) {
@@ -194,7 +197,15 @@ export async function enviarEvaluacionAction(input: {
       };
     }
 
-    const pregIdSet = new Set(preguntasDb.map((p) => p.id));
+    const pregIds = preguntasDb.map((p) => p.id);
+    const { data: altRaw } = await adminClient
+      .from("evaluaciones_alternativas")
+      .select("*")
+      .in("pregunta_id", pregIds)
+      .eq("estado", "ACTIVA")
+      .order("orden", { ascending: true });
+
+    const pregIdSet = new Set(pregIds);
     const altsByPregUuid = new Map<string, EvaluacionAlternativa[]>();
     for (const alt of (altRaw as EvaluacionAlternativa[] | null) ?? []) {
       if (!pregIdSet.has(alt.pregunta_id)) continue;
@@ -225,7 +236,7 @@ export async function enviarEvaluacionAction(input: {
       })),
     }));
 
-    const reglas = parseReglasCalificacion(reglasRow?.valor);
+    const reglas = parseReglasCalificacion(rulesRow?.valor);
 
     // 3. Ejecutar motor puro scoring.ts con puntajes LITERALES
     const result = calcularPuntajeEvaluacion({
@@ -295,7 +306,7 @@ export async function enviarEvaluacionAction(input: {
       .filter((r): r is NonNullable<typeof r> => Boolean(r));
 
     if (respuestasRows.length > 0) {
-      const { error: respErr } = await supabase
+      const { error: respErr } = await adminClient
         .from("evaluaciones_respuestas")
         .upsert(respuestasRows, {
           onConflict: "asignacion_id,pregunta_id",
@@ -305,9 +316,25 @@ export async function enviarEvaluacionAction(input: {
       }
     }
 
-    // 5. Actualizar asignación con resultados duales y resumen completo
+    // 5. Actualizar asignación con resultados duales y resumen completo (solo alerta si excedió duración)
     const detallePrev = (asig.respuestas_detalle ?? {}) as Record<string, unknown>;
-    const { error: updErr } = await supabase
+    const duracionMin =
+      instrumento.duracion_minutos && instrumento.duracion_minutos > 0
+        ? instrumento.duracion_minutos
+        : null;
+    const iniciadoAtMs =
+      typeof detallePrev.iniciado_at === "string"
+        ? new Date(detallePrev.iniciado_at).getTime()
+        : Number.NaN;
+    const excesoSegundos =
+      duracionMin && Number.isFinite(iniciadoAtMs)
+        ? Math.max(
+            0,
+            Math.floor((Date.now() - iniciadoAtMs) / 1000) - duracionMin * 60,
+          )
+        : 0;
+
+    const { data: updatedAsig, error: updErr } = await adminClient
       .from("evaluaciones_asignaciones")
       .update({
         estado: "completada",
@@ -320,50 +347,50 @@ export async function enviarEvaluacionAction(input: {
         puntaje_riesgo_pct: result.porcentajeRiesgo,
         puntaje_favorable_pct: result.porcentajeFavorable,
         tiene_alerta_critica: result.tieneAlertaCritica,
-        resumen_scoring: {
-          formula: result.formulaAplicada,
-          semaforo: result.semaforo,
-          esLecturaRiesgo: result.esLecturaRiesgo,
-          control: result.control,
-          porDimension: result.porDimension,
-          porSubdimension: result.porSubdimension,
-          itemsEnAlerta: result.itemsEnAlerta,
-          rangoRealTotal: result.rangoRealTotal,
-        },
+        resumen_scoring: construirResumenScoring(result),
         notas_evidencia: input.notasGenerales?.trim() || null,
         respuestas_detalle: {
           ...detallePrev,
           completado_por_rol: sysUser.rol,
           completado_at: nowIso,
           items_respondidos: respuestasRows.length,
+          ...(duracionMin
+            ? {
+                tiempo_excedido: excesoSegundos > 0,
+                exceso_segundos: excesoSegundos,
+              }
+            : {}),
         },
         completado_at: nowIso,
       })
-      .eq("id", asig.id);
+      .eq("id", asig.id)
+      .neq("estado", "completada")
+      .select("id")
+      .maybeSingle();
 
     if (updErr) {
       return { ok: false, error: updErr.message };
     }
+    if (!updatedAsig) {
+      return {
+        ok: false,
+        error: "Esta evaluación ya fue completada previamente.",
+      };
+    }
 
-    // 6. Si ejecuta D&A/admin, recalcular avance de expediente y consolidación Nine Box
-    if (
-      asig.postulacion_id &&
-      (sysUser.rol === "admin" || sysUser.rol === "desarrollador")
-    ) {
-      await recalcularAvancePostulacion(supabase, asig.postulacion_id);
-      await consolidarResultadoPostulacion(supabase, asig.postulacion_id);
+    // 6. Recalcular avance de expediente y consolidación legacy independientemente del rol que envíe
+    if (asig.postulacion_id) {
+      await recalcularAvancePostulacion(adminClient, asig.postulacion_id);
+      await consolidarResultadoPostulacion(adminClient, asig.postulacion_id);
     }
 
     revalidateExecutionRoutes(asig.id);
 
-    return {
-      ok: true,
-      puntajeAplicado: result.porcentajeAplicado,
-      message:
-        sysUser.rol === "postulante"
-          ? "¡Evaluación registrada exitosamente! Gracias por completar tu participación."
-          : `Evaluación ${instrumento.codigo} registrada correctamente (${result.porcentajeAplicado}%).`,
-    };
+    return buildSubmitEvalResponseForRole({
+      rol: sysUser.rol,
+      instrumentoCodigo: instrumento.codigo,
+      porcentajeAplicado: result.porcentajeAplicado,
+    });
   } catch (err) {
     return {
       ok: false,

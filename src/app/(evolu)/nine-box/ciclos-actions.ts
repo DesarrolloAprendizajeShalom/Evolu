@@ -5,6 +5,7 @@ import { checkModuleAccess } from "@/lib/auth";
 import { normalizeDni } from "@/lib/auth-identifiers";
 import { CUADRANTES_POR_CODIGO } from "@/lib/nine-box/constants";
 import { calcularNineBoxParticipante } from "@/lib/nine-box/engine";
+import { mapearAsignacionAResultadoInput } from "@/lib/nine-box/mapping";
 import type {
   CortesEjeConfig,
   FormulaEscalaNineBox,
@@ -856,41 +857,23 @@ async function calcularParticipantesCiclo(
     for (const a of mergedByInst.values()) {
       const meta = instMap.get(String(a.instrumento_id));
       if (!meta) continue;
-      resultados.push({
-        instrumento_id: String(a.instrumento_id),
-        codigo: meta.codigo,
-        es_lectura_riesgo: meta.es_lectura_riesgo,
-        estado: "completada",
-        puntaje_obtenido:
-          a.puntaje_bruto_obtenido !== null && a.puntaje_bruto_obtenido !== undefined
-            ? Number(a.puntaje_bruto_obtenido)
-            : null,
-        min_posible:
-          a.min_posible !== null && a.min_posible !== undefined
-            ? Number(a.min_posible)
-            : null,
-        max_posible:
-          a.max_posible !== null && a.max_posible !== undefined
-            ? Number(a.max_posible)
-            : null,
-        puntaje_bruto_pct:
-          a.puntaje_bruto_pct !== null && a.puntaje_bruto_pct !== undefined
-            ? Number(a.puntaje_bruto_pct)
-            : null,
-        puntaje_normalizado_pct:
-          a.puntaje_normalizado_pct !== null && a.puntaje_normalizado_pct !== undefined
-            ? Number(a.puntaje_normalizado_pct)
-            : null,
-        puntaje_riesgo_pct:
-          a.puntaje_riesgo_pct !== null && a.puntaje_riesgo_pct !== undefined
-            ? Number(a.puntaje_riesgo_pct)
-            : null,
-        puntaje_favorable_pct:
-          a.puntaje_favorable_pct !== null && a.puntaje_favorable_pct !== undefined
-            ? Number(a.puntaje_favorable_pct)
-            : null,
-        tiene_alerta_critica: Boolean(a.tiene_alerta_critica),
-      });
+      resultados.push(
+        mapearAsignacionAResultadoInput(
+          {
+            instrumento_id: a.instrumento_id,
+            puntaje_bruto_obtenido: a.puntaje_bruto_obtenido as number | string | null,
+            min_posible: a.min_posible as number | string | null,
+            max_posible: a.max_posible as number | string | null,
+            puntaje_bruto_pct: a.puntaje_bruto_pct as number | string | null,
+            puntaje_normalizado_pct: a.puntaje_normalizado_pct as number | string | null,
+            puntaje_riesgo_pct: a.puntaje_riesgo_pct as number | string | null,
+            puntaje_favorable_pct: a.puntaje_favorable_pct as number | string | null,
+            tiene_alerta_critica: Boolean(a.tiene_alerta_critica),
+            resumen_scoring: a.resumen_scoring as Record<string, unknown> | null,
+          },
+          meta,
+        ),
+      );
     }
 
     const postInfo = postPorColab.get(colabId) ?? null;

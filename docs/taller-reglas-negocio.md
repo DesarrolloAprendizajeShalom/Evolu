@@ -1,5 +1,13 @@
 # Taller de Reglas de Negocio — Counter → Encargado de Agencia
 
+> **DOCUMENTO HISTÓRICO / SUPERSEDIDO (no usar como fuente de configuración vigente).**
+> Este taller fue redactado antes de cargar `Evaluaciones.xlsx` y de construir el motor Nine Box v2 (`src/lib/nine-box/engine.ts`). La propuesta metodológica actual en `borrador` vive en `propuesta_competencias_y_config_da.md` (y en `supabase/migrations/nine_box_seed_borrador_da.sql`, versión `v2` de `COUNTER_A_ENCARGADO`, aún **no** `validado`).
+>
+> **3 diferencias abiertas a resolver por D&A antes de validar `v2`:**
+> 1. **Rol de `EVA-001` (Potencial):** este taller sugería `Jefe Zonal / Evaluador D&A`; el banco real y la app vigente asignan `EVA-001` como autoevaluación del `postulante` (y `EVA-004` / `EVA-007` como entrevistas de D&A).
+> 2. **Formato y candado de `EVA-005` (Conocimientos operativos):** este taller lo describía como prueba objetiva con nota mínima `70%` / `75%` en `Ready Now`; el banco real tiene 5 ítems en escala de dominio (`1–3`) aplicados por `evaluador`, sin clave única correcta ni dimensión cargada en el Excel origen.
+> 3. **Cortes Nine Box y `Ready Now`:** este taller proponía cortes `60% / 80%` y `Ready Now` `80 / 80 / 75`; el borrador calibrado `v2` propone cortes `49% / 74%` (`bajo_max = 49`, `medio_max = 74`) y `Ready Now` `75 / 75 / 70` (en escala normalizada).
+
 **Objetivo del taller:** definir las reglas de elegibilidad, evaluación, calibración y confidencialidad con **Desarrollo y Aprendizaje (D&A)** antes de construir el modelo de dominio (Etapa 1) y el motor de cálculo (Etapa 2).
 
 Cada punto incluye una **propuesta sugerida** para acelerar la sesión: D&A solo debe confirmar o ajustar los valores.

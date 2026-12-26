@@ -50,10 +50,12 @@ import {
   parseReglasCalificacion,
   type OrdenRubrica,
 } from "@/lib/evaluaciones/config";
+import { normalizarTextoClave } from "@/lib/evaluaciones/dimensions";
 import {
   calcularMesesAntiguedad,
   evaluarCriteriosElegibilidad,
 } from "@/lib/evaluaciones/programacion";
+import { createAdminClient } from "./admin";
 import { createClient } from "./server";
 
 export const ROLE_LABELS: Record<RolUsuario, string> = {
@@ -1335,10 +1337,31 @@ export async function getBandejaAsignacionesParaRol(
   }
 }
 
+export type EvaluacionAlternativaParaRunner = Omit<
+  EvaluacionAlternativa,
+  "puntaje"
+> & {
+  puntaje: number | null;
+};
+
+export type EvaluacionPreguntaParaRunner = Omit<
+  EvaluacionPreguntaConAlternativas,
+  "alternativas"
+> & {
+  alternativas: EvaluacionAlternativaParaRunner[];
+};
+
+export type EvaluacionRespuestaParaRunner = Omit<
+  EvaluacionRespuesta,
+  "puntaje_literal"
+> & {
+  puntaje_literal: number | null;
+};
+
 export interface EvaluacionEjecucionData {
   asignacion: AsignacionBandejaItem;
-  preguntas: EvaluacionPreguntaConAlternativas[];
-  respuestasGuardadas: EvaluacionRespuesta[];
+  preguntas: EvaluacionPreguntaParaRunner[];
+  respuestasGuardadas: EvaluacionRespuestaParaRunner[];
   ordenRubrica: OrdenRubrica;
   iniciadoAt: string | null;
   serverNowMs: number;
@@ -1350,7 +1373,23 @@ export async function getEvaluacionEjecucionData(
   try {
     await io();
     const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
 
+    const { data: sysUser } = await supabase
+      .from("usuarios_sistema")
+      .select("id, rol, activo")
+      .eq("auth_user_id", user.id)
+      .maybeSingle();
+
+    if (!sysUser?.activo || !sysUser.rol) return null;
+    const rol = sysUser.rol as RolUsuario;
+    const isStaff = rol === "admin" || rol === "desarrollador";
+    const isPostulante = rol === "postulante";
+
+    // 1. Verificar pertenencia, rol efectivo y agencia vía RLS
     const { data: asigRaw, error: asigErr } = await supabase
       .from("evaluaciones_asignaciones")
       .select(
@@ -1373,27 +1412,30 @@ export async function getEvaluacionEjecucionData(
 
     if (asigErr || !asigRaw) return null;
 
-    const asignacion = asigRaw as unknown as AsignacionBandejaItem;
+    const rawAsignacion = asigRaw as unknown as AsignacionBandejaItem;
+    const effectiveRole =
+      rawAsignacion.responsable_rol ?? rawAsignacion.instrumento?.responsable_rol;
+    if (!isStaff && effectiveRole !== rol) {
+      return null;
+    }
 
-    const [pregRes, altRes, respRes, reglasRes] = await Promise.all([
-      supabase
+    // 2. Leer banco de preguntas, alternativas y respuestas con adminClient
+    //    (evita exponer evaluaciones_alternativas.puntaje por PostgREST) y
+    //    oculta puntajes a postulante.
+    const adminClient = createAdminClient();
+    const [pregRes, respRes, reglasRes] = await Promise.all([
+      adminClient
         .from("evaluaciones_preguntas")
         .select("*")
-        .eq("instrumento_id", asignacion.instrumento_id)
+        .eq("instrumento_id", rawAsignacion.instrumento_id)
         .eq("estado", "ACTIVA")
         .order("orden", { ascending: true, nullsFirst: false })
         .order("id_pregunta", { ascending: true }),
-      supabase
-        .from("evaluaciones_alternativas")
-        .select("*")
-        .eq("estado", "ACTIVA")
-        .order("orden", { ascending: true })
-        .order("id_alternativa", { ascending: true }),
-      supabase
+      adminClient
         .from("evaluaciones_respuestas")
         .select("*")
-        .eq("asignacion_id", asignacion.id),
-      supabase
+        .eq("asignacion_id", rawAsignacion.id),
+      adminClient
         .from("configuracion_modelo")
         .select("valor")
         .eq("clave", "reglas_calificacion")
@@ -1401,16 +1443,31 @@ export async function getEvaluacionEjecucionData(
     ]);
 
     const pregRows = (pregRes.data as EvaluacionPregunta[] | null) ?? [];
-    const pregIds = new Set(pregRows.map((p) => p.id));
-    const altsByPreg = new Map<string, EvaluacionAlternativa[]>();
-    for (const alt of (altRes.data as EvaluacionAlternativa[] | null) ?? []) {
-      if (!pregIds.has(alt.pregunta_id)) continue;
-      const list = altsByPreg.get(alt.pregunta_id) ?? [];
-      list.push({ ...alt, puntaje: Number(alt.puntaje) });
-      altsByPreg.set(alt.pregunta_id, list);
+    const pregIds = pregRows.map((p) => p.id);
+    const pregIdSet = new Set(pregIds);
+
+    const altsByPreg = new Map<string, EvaluacionAlternativaParaRunner[]>();
+    if (pregIds.length > 0) {
+      const { data: altRows } = await adminClient
+        .from("evaluaciones_alternativas")
+        .select("*")
+        .in("pregunta_id", pregIds)
+        .eq("estado", "ACTIVA")
+        .order("orden", { ascending: true })
+        .order("id_alternativa", { ascending: true });
+
+      for (const alt of (altRows as EvaluacionAlternativa[] | null) ?? []) {
+        if (!pregIdSet.has(alt.pregunta_id)) continue;
+        const list = altsByPreg.get(alt.pregunta_id) ?? [];
+        list.push({
+          ...alt,
+          puntaje: isPostulante ? null : Number(alt.puntaje),
+        });
+        altsByPreg.set(alt.pregunta_id, list);
+      }
     }
 
-    const preguntas: EvaluacionPreguntaConAlternativas[] = pregRows.map((p) => ({
+    const preguntas: EvaluacionPreguntaParaRunner[] = pregRows.map((p) => ({
       ...p,
       alternativas: altsByPreg.get(p.id) ?? [],
     }));
@@ -1419,15 +1476,42 @@ export async function getEvaluacionEjecucionData(
       ? parseReglasCalificacion(reglasRes.data.valor)
       : DEFAULT_REGLAS_CALIFICACION;
 
-    const detalle = (asignacion.respuestas_detalle ?? {}) as Record<
+    const detalle = (rawAsignacion.respuestas_detalle ?? {}) as Record<
       string,
       unknown
     >;
 
+    const asignacion: AsignacionBandejaItem = isPostulante
+      ? {
+          ...rawAsignacion,
+          puntaje_porcentaje: null,
+          puntaje_bruto_obtenido: null,
+          min_posible: null,
+          max_posible: null,
+          puntaje_bruto_pct: null,
+          puntaje_normalizado_pct: null,
+          puntaje_riesgo_pct: null,
+          puntaje_favorable_pct: null,
+          tiene_alerta_critica: false,
+          resumen_scoring: {},
+          notas_evidencia: null,
+        }
+      : rawAsignacion;
+
+    const respuestasRaw = (respRes.data as EvaluacionRespuesta[] | null) ?? [];
+    const respuestasGuardadas: EvaluacionRespuestaParaRunner[] = isPostulante
+      ? respuestasRaw.map((r) => ({
+          ...r,
+          puntaje_literal: null,
+          es_alerta_critica: false,
+          notas_evidencia: null,
+        }))
+      : respuestasRaw;
+
     return {
       asignacion,
       preguntas,
-      respuestasGuardadas: (respRes.data as EvaluacionRespuesta[] | null) ?? [],
+      respuestasGuardadas,
       ordenRubrica: reglas.orden_rubrica,
       iniciadoAt:
         typeof detalle.iniciado_at === "string" ? detalle.iniciado_at : null,
@@ -1548,11 +1632,11 @@ export async function getOportunidadesParaColaborador(
     const oportunidadesCompatibles: OportunidadColaboradorItem[] = [];
 
     for (const op of oportunidadesAbiertas) {
-      const opObjetivoNorm = op.puesto_objetivo.trim().toUpperCase();
+      const opObjetivoNorm = normalizarTextoClave(op.puesto_objetivo);
       const matchedRuta =
         rutasActivasParaMiPuesto.find((r) => op.ruta_id && r.id === op.ruta_id) ??
         rutasActivasParaMiPuesto.find(
-          (r) => r.puesto_destino.trim().toUpperCase() === opObjetivoNorm,
+          (r) => normalizarTextoClave(r.puesto_destino) === opObjetivoNorm,
         );
 
       if (!matchedRuta) continue;
@@ -2080,6 +2164,14 @@ export async function getTalentoUnificado(
   }
 }
 
+export interface NotaEvidenciaItemFicha {
+  id_pregunta: string;
+  dimension: string | null;
+  orden: number | null;
+  es_alerta_critica: boolean;
+  notas_evidencia: string;
+}
+
 export interface AsignacionEvaluacionFicha {
   id: string;
   codigo: string;
@@ -2094,6 +2186,7 @@ export interface AsignacionEvaluacionFicha {
   puntaje_bruto_obtenido: number | null;
   tiene_alerta_critica: boolean;
   notas_evidencia: string | null;
+  notasPorItem: NotaEvidenciaItemFicha[];
   resumen_scoring: Record<string, unknown>;
 }
 
@@ -2307,6 +2400,55 @@ export async function getFichaTalentoData(
       }
     }
 
+    const asigIds = (asigsRes.data ?? []).map((a) => String(a.id));
+    const notasPorAsig = new Map<string, NotaEvidenciaItemFicha[]>();
+    if (asigIds.length > 0) {
+      const { data: respNotasRows } = await supabase
+        .from("evaluaciones_respuestas")
+        .select(
+          `
+          asignacion_id,
+          notas_evidencia,
+          es_alerta_critica,
+          pregunta:evaluaciones_preguntas (id_pregunta, dimension, orden)
+        `,
+        )
+        .in("asignacion_id", asigIds)
+        .not("notas_evidencia", "is", null);
+
+      for (const r of (respNotasRows ?? []) as Array<Record<string, unknown>>) {
+        const notaTrim = String(r.notas_evidencia ?? "").trim();
+        if (!notaTrim) continue;
+        const preg = Array.isArray(r.pregunta) ? r.pregunta[0] : r.pregunta;
+        const pregObj = (preg ?? null) as {
+          id_pregunta?: string | null;
+          dimension?: string | null;
+          orden?: number | null;
+        } | null;
+        const asigId = String(r.asignacion_id);
+        const list = notasPorAsig.get(asigId) ?? [];
+        list.push({
+          id_pregunta: String(pregObj?.id_pregunta ?? "ITEM"),
+          dimension: pregObj?.dimension ?? null,
+          orden:
+            pregObj?.orden !== null && pregObj?.orden !== undefined
+              ? Number(pregObj.orden)
+              : null,
+          es_alerta_critica: Boolean(r.es_alerta_critica),
+          notas_evidencia: notaTrim,
+        });
+        notasPorAsig.set(asigId, list);
+      }
+      for (const list of notasPorAsig.values()) {
+        list.sort(
+          (a, b) =>
+            (a.orden ?? Number.MAX_SAFE_INTEGER) -
+              (b.orden ?? Number.MAX_SAFE_INTEGER) ||
+            a.id_pregunta.localeCompare(b.id_pregunta),
+        );
+      }
+    }
+
     const asignaciones: AsignacionEvaluacionFicha[] = (asigsRes.data ?? []).map(
       (a) => {
         const inst = Array.isArray(a.instrumento)
@@ -2350,6 +2492,7 @@ export async function getFichaTalentoData(
               : null,
           tiene_alerta_critica: Boolean(a.tiene_alerta_critica),
           notas_evidencia: (a.notas_evidencia as string | null) ?? null,
+          notasPorItem: notasPorAsig.get(String(a.id)) ?? [],
           resumen_scoring:
             (a.resumen_scoring as Record<string, unknown> | null) ?? {},
         };

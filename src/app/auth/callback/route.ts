@@ -12,13 +12,30 @@ export async function GET(request: NextRequest) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
-      const forwardedHost = request.headers.get("x-forwarded-host");
+      const requestUrl = new URL(request.url);
       const isLocalEnv = process.env.NODE_ENV === "development";
 
       if (isLocalEnv) {
         return NextResponse.redirect(`${origin}${next}`);
       }
-      if (forwardedHost) {
+
+      const allowedHosts = new Set<string>([requestUrl.host]);
+      if (process.env.VERCEL_URL) {
+        allowedHosts.add(process.env.VERCEL_URL);
+      }
+      if (process.env.NEXT_PUBLIC_SITE_URL) {
+        try {
+          allowedHosts.add(new URL(process.env.NEXT_PUBLIC_SITE_URL).host);
+        } catch {
+          // ignore malformed env URL
+        }
+      }
+
+      const forwardedHost = request.headers
+        .get("x-forwarded-host")
+        ?.split(",")[0]
+        ?.trim();
+      if (forwardedHost && allowedHosts.has(forwardedHost)) {
         return NextResponse.redirect(`https://${forwardedHost}${next}`);
       }
       return NextResponse.redirect(`${origin}${next}`);

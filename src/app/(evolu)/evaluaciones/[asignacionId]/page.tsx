@@ -45,7 +45,14 @@ async function EvaluacionDetalleContent({
       ? "/evaluaciones"
       : "/mis-evaluaciones";
 
-  return <EvaluationRunner data={data} rol={sysUser.rol} backHref={backHref} />;
+  return (
+    <EvaluationRunner
+      data={data}
+      rol={sysUser.rol}
+      usuarioId={sysUser.id}
+      backHref={backHref}
+    />
+  );
 }
 
 export default function EvaluacionEjecucionPage({

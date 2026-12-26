@@ -61,17 +61,6 @@ function normalizeAcciones(
     .filter((a) => a.titulo.length > 0);
 }
 
-function calcAvanceAcciones(
-  a70: PlanDesarrolloAccionItem[],
-  a20: PlanDesarrolloAccionItem[],
-  a10: PlanDesarrolloAccionItem[],
-): number | null {
-  const all = [...a70, ...a20, ...a10];
-  if (all.length === 0) return null;
-  const done = all.filter((x) => x.completada).length;
-  return Math.round((done / all.length) * 100);
-}
-
 function revalidatePdiRoutes(colaboradorId?: string) {
   revalidatePath("/desarrollo");
   revalidatePath("/seguimiento");
@@ -113,14 +102,12 @@ async function recalcularAvanceDesdeAccionesEstructuradas(
   const activas = (acciones ?? []).filter(
     (a) => a.estado_accion !== "cancelada",
   );
-  if (activas.length > 0) {
-    const done = activas.filter((a) => a.estado_accion === "completada").length;
-    const pct = Math.round((done / activas.length) * 100);
-    await supabase
-      .from("planes_desarrollo")
-      .update({ avance_pct: pct })
-      .eq("id", planId);
-  }
+  const done = activas.filter((a) => a.estado_accion === "completada").length;
+  const pct = activas.length > 0 ? Math.round((done / activas.length) * 100) : 0;
+  await supabase
+    .from("planes_desarrollo")
+    .update({ avance_pct: pct })
+    .eq("id", planId);
   return plan?.colaborador_id ? String(plan.colaborador_id) : undefined;
 }
 
@@ -476,7 +463,6 @@ export async function crearPdiAction(input: {
     const a70 = normalizeAcciones(input.acciones70);
     const a20 = normalizeAcciones(input.acciones20);
     const a10 = normalizeAcciones(input.acciones10);
-    const avanceAuto = calcAvanceAcciones(a70, a20, a10) ?? 0;
 
     const { error } = await supabase.from("planes_desarrollo").insert({
       colaborador_id: colaboradorId,
@@ -487,7 +473,7 @@ export async function crearPdiAction(input: {
       acciones_20: a20,
       acciones_10: a10,
       estado: "activo",
-      avance_pct: avanceAuto,
+      avance_pct: 0,
       fecha_inicio: input.fechaInicio || null,
       fecha_fin: input.fechaFin || null,
       reevaluacion_fecha: input.reevaluacionFecha || null,
@@ -539,11 +525,6 @@ export async function actualizarPdiAction(input: {
     const a70 = normalizeAcciones(input.acciones70);
     const a20 = normalizeAcciones(input.acciones20);
     const a10 = normalizeAcciones(input.acciones10);
-    const avanceCalc = calcAvanceAcciones(a70, a20, a10);
-    const avanceFinal = Math.max(
-      0,
-      Math.min(100, avanceCalc ?? Math.round(input.avancePctManual ?? 0)),
-    );
     const estado = VALID_ESTADOS.has(input.estado) ? input.estado : "activo";
     const decision =
       input.decisionFinal && VALID_DECISIONES.has(input.decisionFinal)
@@ -555,7 +536,6 @@ export async function actualizarPdiAction(input: {
       .from("planes_desarrollo")
       .update({
         estado,
-        avance_pct: avanceFinal,
         brecha_objetivo: input.brechaObjetivo?.trim() || null,
         acciones_70: a70,
         acciones_20: a20,
@@ -565,10 +545,13 @@ export async function actualizarPdiAction(input: {
         observaciones: input.observaciones?.trim() || null,
       })
       .eq("id", input.id)
-      .select("postulacion_id")
+      .select("postulacion_id, colaborador_id")
       .single();
 
     if (error) return { ok: false, error: error.message };
+
+    // avance_pct se deriva exclusivamente desde pdi_acciones
+    await recalcularAvanceDesdeAccionesEstructuradas(supabase, input.id);
 
     if (plan?.postulacion_id && decision === "promovido") {
       await supabase
@@ -577,10 +560,10 @@ export async function actualizarPdiAction(input: {
         .eq("id", plan.postulacion_id);
     }
 
-    revalidatePdiRoutes();
+    revalidatePdiRoutes(plan?.colaborador_id ?? undefined);
     return {
       ok: true,
-      message: `PDI actualizado (${avanceFinal}% de avance).`,
+      message: "PDI actualizado (avance calculado desde acciones estructuradas).",
     };
   } catch (err) {
     return {
@@ -626,17 +609,20 @@ export async function agregarSeguimientoPdiAction(input: {
 
     if (error) return { ok: false, error: error.message };
 
-    await supabase
-      .from("planes_desarrollo")
-      .update({
-        avance_pct: avancePct,
-        ...(estadoAlerta === "en_riesgo" || estadoAlerta === "atrasado"
-          ? { estado: "en_riesgo" }
-          : estadoAlerta === "cerrado"
-            ? { estado: "cerrado" }
-            : {}),
-      })
-      .eq("id", input.planId);
+    // La bitácora de seguimiento guarda su propio avance_pct histórico sin sobrescribir
+    // planes_desarrollo.avance_pct (derivado exclusivamente de pdi_acciones).
+    if (
+      estadoAlerta === "en_riesgo" ||
+      estadoAlerta === "atrasado" ||
+      estadoAlerta === "cerrado"
+    ) {
+      await supabase
+        .from("planes_desarrollo")
+        .update({
+          estado: estadoAlerta === "cerrado" ? "cerrado" : "en_riesgo",
+        })
+        .eq("id", input.planId);
+    }
 
     revalidatePdiRoutes();
     return { ok: true, message: "Seguimiento registrado en el PDI." };

@@ -9,6 +9,7 @@ import {
   ajustarSnapshotAction,
   obtenerFichaTalentoAction,
 } from "@/app/(evolu)/talento/talento-actions";
+import { extractControlResumen } from "@/lib/evaluaciones/types";
 import {
   CUADRANTES_NINE_BOX,
   ESTADO_COMPLETITUD_LABELS,
@@ -466,9 +467,7 @@ export function FichaTalentoContent({
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
             {data.asignaciones.map((asig) => {
-              const controlObj = asig.resumen_scoring?.controlResumen as
-                | { porcentajeAplicado?: number; cantidadItems?: number }
-                | undefined;
+              const controlObj = extractControlResumen(asig.resumen_scoring);
               return (
                 <div
                   key={asig.id}
@@ -520,8 +519,13 @@ export function FichaTalentoContent({
                   ) : null}
                   {controlObj ? (
                     <p className="mt-1 text-[11px] text-[#3F3F3F]/75">
-                      ES_CONTROL aparte ({controlObj.cantidadItems ?? 0} ítems):{" "}
-                      {controlObj.porcentajeAplicado ?? "—"}%
+                      ES_CONTROL aparte ({controlObj.itemsRespondidos}/
+                      {controlObj.itemsTotal} ítems):{" "}
+                      {controlObj.porcentajeNormalizado}% norm. ·{" "}
+                      {controlObj.porcentajeBruto}% bruto
+                      {controlObj.incluidoEnPuntajePrincipal
+                        ? " (incluido en eje)"
+                        : ""}
                     </p>
                   ) : null}
                   {asig.tiene_alerta_critica ? (
@@ -532,10 +536,41 @@ export function FichaTalentoContent({
                   {asig.notas_evidencia ? (
                     <p className="mt-2 rounded border border-slate-200 bg-white p-2 text-[11px] text-[#3F3F3F]/85">
                       <span className="font-semibold text-[#232D5C]">
-                        Evidencia entrevista:
+                        Evidencia general:
                       </span>{" "}
                       {asig.notas_evidencia}
                     </p>
+                  ) : null}
+                  {asig.notasPorItem && asig.notasPorItem.length > 0 ? (
+                    <div className="mt-2 space-y-1 rounded border border-slate-200 bg-white p-2 text-[11px]">
+                      <p className="font-semibold text-[#232D5C]">
+                        Evidencia por ítem ({asig.notasPorItem.length})
+                      </p>
+                      {asig.notasPorItem.map((ni) => (
+                        <div
+                          key={`${asig.id}-${ni.id_pregunta}`}
+                          className="border-t border-slate-100 pt-1 text-[#3F3F3F]/85"
+                        >
+                          <span className="font-mono font-semibold text-[#232D5C]">
+                            {ni.id_pregunta}
+                          </span>
+                          {ni.dimension ? (
+                            <span className="text-slate-500">
+                              {" "}
+                              ({ni.dimension})
+                            </span>
+                          ) : null}
+                          {ni.es_alerta_critica ? (
+                            <span className="ml-1 rounded bg-[#E81C23]/10 px-1 py-0.5 text-[9px] font-bold text-[#E81C23]">
+                              CRÍTICA
+                            </span>
+                          ) : null}
+                          <p className="mt-0.5 whitespace-pre-line">
+                            {ni.notas_evidencia}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
                   ) : null}
                 </div>
               );

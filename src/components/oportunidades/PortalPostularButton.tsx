@@ -40,6 +40,7 @@ export function PortalPostularButton({
   preguntasFiltro,
   portalRecepcionHabilitado,
   vigenteHoy,
+  canPostular = true,
   miPostulacion,
 }: {
   oportunidadId: string;
@@ -51,6 +52,7 @@ export function PortalPostularButton({
   preguntasFiltro: unknown[];
   portalRecepcionHabilitado: boolean;
   vigenteHoy: boolean;
+  canPostular?: boolean;
   miPostulacion: {
     id: string;
     codigo_solicitud: string;
@@ -95,6 +97,14 @@ export function PortalPostularButton({
     return (
       <span className="inline-flex items-center rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 ring-1 ring-emerald-200 ring-inset">
         Solicitud enviada
+      </span>
+    );
+  }
+
+  if (!canPostular) {
+    return (
+      <span className="inline-flex items-center rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-600">
+        Solo lectura (Evaluador)
       </span>
     );
   }

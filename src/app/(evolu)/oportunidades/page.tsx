@@ -294,6 +294,7 @@ async function OportunidadesContent() {
                           preguntasFiltro={op.preguntas_filtro ?? []}
                           portalRecepcionHabilitado={portalRecepcionHabilitado}
                           vigenteHoy={vigenteHoy}
+                          canPostular={sysUser.rol === "postulante"}
                           miPostulacion={miPostulacion}
                         />
                       </div>

@@ -55,10 +55,11 @@ export async function ajustarSnapshotAction(input: {
     }
 
     const justificacion = input.justificacionAjuste.trim();
-    if (justificacion.length === 0) {
+    if (justificacion.length < 10) {
       return {
         ok: false,
-        error: "La justificación del ajuste es obligatoria.",
+        error:
+          "La justificación del ajuste es obligatoria (mínimo 10 caracteres).",
       };
     }
 

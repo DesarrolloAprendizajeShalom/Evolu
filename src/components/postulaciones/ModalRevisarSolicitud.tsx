@@ -68,6 +68,14 @@ export function ModalRevisarSolicitud({
   const criterios = extractCriteriosAuto(solicitud);
   const agencia = getAgenciaNombre(solicitud);
   const puestoObjetivo = getPuestoObjetivo(solicitud);
+  const respuestasFiltro = Array.isArray(solicitud.respuestas_filtro)
+    ? (solicitud.respuestas_filtro as Array<{ pregunta?: unknown; respuesta?: unknown }>).filter(
+        (r) =>
+          r &&
+          typeof r === "object" &&
+          (String(r.pregunta ?? "").trim() || String(r.respuesta ?? "").trim()),
+      )
+    : [];
 
   return (
     <div
@@ -199,6 +207,30 @@ export function ModalRevisarSolicitud({
             ))}
           </div>
         </div>
+
+        {/* Respuestas a preguntas filtro */}
+        {respuestasFiltro.length > 0 ? (
+          <div className="mt-4 space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-[#232D5C]">
+              Respuestas filtro de la convocatoria ({respuestasFiltro.length})
+            </h3>
+            <div className="space-y-2">
+              {respuestasFiltro.map((item, idx) => (
+                <div
+                  key={`${String(item.pregunta ?? "")}-${idx}`}
+                  className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
+                >
+                  <p className="font-semibold text-[#232D5C]">
+                    {String(item.pregunta ?? `Pregunta ${idx + 1}`)}
+                  </p>
+                  <p className="mt-0.5 whitespace-pre-line text-[#3F3F3F]">
+                    {String(item.respuesta ?? "").trim() || "Sin respuesta"}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
 
         {/* Formulario de decisión D&A */}
         {solicitud.estado === "pendiente_validacion" && canReview ? (

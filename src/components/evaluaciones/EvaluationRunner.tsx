@@ -42,10 +42,12 @@ const RUBRICA_BTN_STYLES: Record<number, { idle: string; selected: string }> = {
 export function EvaluationRunner({
   data,
   rol,
+  usuarioId,
   backHref,
 }: {
   data: EvaluacionEjecucionData;
   rol: RolUsuario;
+  usuarioId: string;
   backHref: string;
 }) {
   const router = useRouter();
@@ -62,9 +64,9 @@ export function EvaluationRunner({
     (codigoEva === "EVA-004" ||
       codigoEva === "EVA-007" ||
       instrumento?.tipo === "competencias");
-  const showNotesPerItem =
-    isStaff || rol === "evaluador";
+  const showNotesPerItem = isStaff || rol === "evaluador";
   const duracionMin = instrumento?.duracion_minutos ?? null;
+  const draftKey = `evolu:eval-draft:${usuarioId}:${asignacion.id}`;
 
   // Estado inicial desde respuestas guardadas
   const [seleccion, setSeleccion] = useState<Record<string, string>>(() => {
@@ -88,6 +90,99 @@ export function EvaluationRunner({
   );
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+  const [draftRecoveredAt, setDraftRecoveredAt] = useState<string | null>(null);
+  const [draftHydrated, setDraftHydrated] = useState(false);
+
+  // Recuperar borrador local tras recarga o pérdida de señal en agencia
+  useEffect(() => {
+    if (isCompleted) {
+      try {
+        window.localStorage.removeItem(draftKey);
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          seleccion?: Record<string, string>;
+          notasPorItem?: Record<string, string>;
+          notasGenerales?: string;
+          savedAt?: string;
+        };
+        const validAltsByPreg = new Map(
+          preguntas.map((p) => [
+            p.id,
+            new Set(p.alternativas.filter((a) => a.estado === "ACTIVA").map((a) => a.id)),
+          ]),
+        );
+        let recoveredAny = false;
+        if (parsed.seleccion && typeof parsed.seleccion === "object") {
+          const cleanSel: Record<string, string> = {};
+          for (const [pId, aId] of Object.entries(parsed.seleccion)) {
+            if (validAltsByPreg.get(pId)?.has(aId)) {
+              cleanSel[pId] = aId;
+              recoveredAny = true;
+            }
+          }
+          if (Object.keys(cleanSel).length > 0) {
+            // eslint-disable-next-line react-hooks/set-state-in-effect
+            setSeleccion((prev) => ({ ...cleanSel, ...prev }));
+          }
+        }
+        if (parsed.notasPorItem && typeof parsed.notasPorItem === "object") {
+          const cleanNotas: Record<string, string> = {};
+          for (const [pId, txt] of Object.entries(parsed.notasPorItem)) {
+            if (validAltsByPreg.has(pId) && typeof txt === "string" && txt.trim()) {
+              cleanNotas[pId] = txt;
+              recoveredAny = true;
+            }
+          }
+          if (Object.keys(cleanNotas).length > 0) {
+            setNotasPorItem((prev) => ({ ...cleanNotas, ...prev }));
+          }
+        }
+        if (typeof parsed.notasGenerales === "string" && parsed.notasGenerales.trim()) {
+          setNotasGenerales((prev) => prev || parsed.notasGenerales || "");
+          recoveredAny = true;
+        }
+        if (recoveredAny) {
+          setDraftRecoveredAt(
+            typeof parsed.savedAt === "string" ? parsed.savedAt : new Date().toISOString(),
+          );
+        }
+      }
+    } catch {
+      // ignore corrupted draft
+    } finally {
+      setDraftHydrated(true);
+    }
+  }, [draftKey, isCompleted, preguntas]);
+
+  // Autosave en localStorage mientras no esté completada
+  useEffect(() => {
+    if (!draftHydrated || isCompleted) return;
+    const hasData =
+      Object.keys(seleccion).length > 0 ||
+      Object.values(notasPorItem).some((v) => v.trim().length > 0) ||
+      notasGenerales.trim().length > 0;
+    if (!hasData) return;
+    try {
+      window.localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          seleccion,
+          notasPorItem,
+          notasGenerales,
+          savedAt: new Date().toISOString(),
+        }),
+      );
+    } catch {
+      // ignore quota/private mode errors
+    }
+  }, [draftHydrated, isCompleted, draftKey, seleccion, notasPorItem, notasGenerales]);
 
   // Cronómetro persistente (solo si duracion_minutos > 0 y no está completada)
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(() => {
@@ -113,16 +208,30 @@ export function EvaluationRunner({
   }, [duracionMin, isCompleted, data.iniciadoAt, asignacion.id]);
 
   const orderedPreguntas = useMemo(() => {
-    return preguntas.map((p) => ({
-      ...p,
-      alternativasOrdenadas: ordenarAlternativas(
-        p.alternativas.filter((a) => a.estado === "ACTIVA"),
-        (isInterviewMode || codigoEva === "EVA-006"
-          ? ordenRubrica
-          : "orden_excel") as OrdenRubrica,
-      ),
-    }));
-  }, [preguntas, ordenRubrica, isInterviewMode, codigoEva]);
+    const modo = (
+      isInterviewMode || codigoEva === "EVA-006" ? ordenRubrica : "orden_excel"
+    ) as OrdenRubrica;
+    return preguntas.map((p) => {
+      const activas = p.alternativas.filter((a) => a.estado === "ACTIVA");
+      if (isPostulante || activas.some((a) => a.puntaje === null)) {
+        return {
+          ...p,
+          alternativasOrdenadas: [...activas].sort(
+            (a, b) =>
+              a.orden - b.orden ||
+              a.id_alternativa.localeCompare(b.id_alternativa),
+          ),
+        };
+      }
+      return {
+        ...p,
+        alternativasOrdenadas: ordenarAlternativas(
+          activas.map((a) => ({ ...a, puntaje: Number(a.puntaje ?? 0) })),
+          modo,
+        ),
+      };
+    });
+  }, [preguntas, ordenRubrica, isInterviewMode, codigoEva, isPostulante]);
 
   const respondidasCount = orderedPreguntas.filter((p) =>
     Boolean(seleccion[p.id]),
@@ -194,6 +303,12 @@ export function EvaluationRunner({
         return;
       }
 
+      try {
+        window.localStorage.removeItem(draftKey);
+      } catch {
+        // ignore storage errors
+      }
+      setDraftRecoveredAt(null);
       setSubmitSuccess(res.message ?? "Evaluación enviada correctamente.");
       router.refresh();
     });
@@ -210,8 +325,8 @@ export function EvaluationRunner({
 
   return (
     <div className="space-y-6">
-      {/* Barra superior fija de contexto y cronómetro */}
-      <section className="sticky top-3 z-20 rounded-xl border border-slate-200 bg-white/95 p-4 shadow-sm backdrop-blur-xs">
+      {/* Barra superior fija de contexto y cronómetro (debajo del header móvil z-30) */}
+      <section className="sticky top-16 z-20 rounded-xl border border-slate-200 bg-white/95 p-4 shadow-sm backdrop-blur-xs lg:top-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -302,13 +417,36 @@ export function EvaluationRunner({
         </div>
       ) : null}
 
+      {draftRecoveredAt && !isCompleted ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#232D5C]/25 bg-[#232D5C]/[0.04] px-4 py-2.5 text-xs text-[#232D5C]"
+        >
+          <p>
+            Se recuperó un borrador guardado localmente el{" "}
+            <strong>
+              {new Date(draftRecoveredAt).toLocaleString("es-PE")}
+            </strong>
+            . Tus respuestas aún no se han enviado al servidor.
+          </p>
+          <button
+            type="button"
+            onClick={() => setDraftRecoveredAt(null)}
+            className="font-semibold underline hover:no-underline"
+          >
+            Ocultar aviso
+          </button>
+        </div>
+      ) : null}
+
       {remainingSeconds === 0 && !isCompleted ? (
         <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
           <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <p>
             El tiempo sugerido de {duracionMin} minutos ha finalizado. Tus
-            respuestas seleccionadas siguen intactas; por favor revisa y envía
-            la evaluación.
+            respuestas seleccionadas siguen intactas y puedes enviar la
+            evaluación; el exceso de tiempo quedará registrado como contexto
+            para Desarrollo y Aprendizaje.
           </p>
         </div>
       ) : null}
@@ -338,7 +476,9 @@ export function EvaluationRunner({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-[#232D5C]">
-                  Resultado consolidado ({codigoEva})
+                  {isPostulante
+                    ? `Evaluación enviada (${codigoEva})`
+                    : `Resultado consolidado (${codigoEva})`}
                 </h2>
                 <p className="text-xs text-slate-500">
                   Completado el{" "}
@@ -347,15 +487,21 @@ export function EvaluationRunner({
                     : "—"}
                 </p>
               </div>
-              <div className="text-right">
-                <p className="text-2xl font-black text-[#232D5C]">
-                  {asignacion.puntaje_porcentaje ?? 0}%
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  {asignacion.puntaje_bruto_obtenido ?? 0} pts (rango{" "}
-                  {asignacion.min_posible ?? 0}–{asignacion.max_posible ?? 0})
-                </p>
-              </div>
+              {!isPostulante ? (
+                <div className="text-right">
+                  <p className="text-2xl font-black text-[#232D5C]">
+                    {asignacion.puntaje_porcentaje ?? 0}%
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {asignacion.puntaje_bruto_obtenido ?? 0} pts (rango{" "}
+                    {asignacion.min_posible ?? 0}–{asignacion.max_posible ?? 0})
+                  </p>
+                </div>
+              ) : (
+                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                  Registrada
+                </span>
+              )}
             </div>
 
             {isStaff ? (
@@ -548,9 +694,11 @@ export function EvaluationRunner({
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span>{alt.alternativa}</span>
-                            <span className="font-mono text-sm font-black">
-                              {alt.puntaje}
-                            </span>
+                            {!isPostulante && alt.puntaje !== null ? (
+                              <span className="font-mono text-sm font-black">
+                                {alt.puntaje}
+                              </span>
+                            ) : null}
                           </div>
                         </button>
                       );

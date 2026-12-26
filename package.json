@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:scoring": "node --test src/lib/evaluaciones/__tests__/scoring.test.mjs",
-    "test:nine-box": "node --test src/lib/nine-box/__tests__/engine.test.mjs"
+    "test:nine-box": "node --test src/lib/nine-box/__tests__/engine.test.mjs src/lib/nine-box/__tests__/contracts.test.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

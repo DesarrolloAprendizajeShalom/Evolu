@@ -164,7 +164,7 @@ export function LoginForm({
           <button
             type="submit"
             disabled={isPending}
-            className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0B2447] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#12315E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B2447] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+            className="mt-2 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#E81C23] px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#C8161C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E81C23] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <svg
               aria-hidden="true"

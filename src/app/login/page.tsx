@@ -69,7 +69,7 @@ function LoginCardSkeleton() {
         <div className="space-y-3 pt-2">
           <div className="h-12 w-full animate-pulse rounded-xl bg-slate-100 lg:bg-white/90" />
           <div className="h-12 w-full animate-pulse rounded-xl bg-slate-100 lg:bg-white/90" />
-          <div className="h-12 w-full animate-pulse rounded-xl bg-[#0B2447]/25 lg:bg-[#0B2447]/30" />
+          <div className="h-12 w-full animate-pulse rounded-xl bg-[#E81C23]/30 lg:bg-[#E81C23]/35" />
         </div>
         <div className="h-16 w-full animate-pulse rounded-xl bg-slate-100 lg:rounded-2xl lg:bg-slate-300/40" />
         <div className="mx-auto h-3 w-48 animate-pulse rounded bg-slate-200 lg:bg-slate-300/40" />
@@ -144,7 +144,7 @@ export default function LoginPage({
       <div className="relative hidden min-h-dvh w-full lg:flex lg:flex-col">
         {/* Foto de fondo limpia (3 colaboradores) */}
         <Image
-          src="/images/login-bg-creciendo-contigo.jpeg"
+          src="/images/login-bg-creciendo-contigo-v2.jpeg"
           alt="Equipo de Shalom Empresarial en sesión de aprendizaje"
           fill
           priority

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -192,29 +193,25 @@ function SidebarContent({
   };
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto bg-[#232D5C] text-white">
-      {/* 1. Identidad y encabezado */}
+    <div className="flex h-full flex-col overflow-y-auto bg-[#0B1D3A] text-white">
+      {/* 1. Identidad Creciendo Contigo */}
       <div className="border-b border-white/10 px-4 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-xs font-black tracking-tight text-[#232D5C] shadow-xs">
-              EV
-              <span
-                aria-hidden="true"
-                className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full bg-[#E81C23] ring-2 ring-[#232D5C]"
-              />
-            </div>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Image
+              src="/images/creciendo-contigo-logo.png"
+              alt="Creciendo Contigo"
+              width={450}
+              height={316}
+              priority
+              className="h-9 w-auto shrink-0 object-contain drop-shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
+            />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[15px] font-bold leading-none tracking-tight text-white">
-                  EVOLU
-                </span>
-                <span className="rounded bg-white/12 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-white/90">
-                  SHALOM
-                </span>
-              </div>
-              <p className="mt-0.5 text-[10.5px] font-medium leading-tight tracking-wide text-white/70">
-                People Analytics
+              <p className="truncate text-[13.5px] font-bold leading-tight tracking-tight text-white">
+                Creciendo Contigo
+              </p>
+              <p className="mt-0.5 text-[10px] font-medium leading-tight tracking-wide text-white/70">
+                Shalom - Desarrollo y Aprendizaje
               </p>
             </div>
           </div>
@@ -235,8 +232,8 @@ function SidebarContent({
 
       {/* 2. Navegación (3 grupos exactos, 13 enlaces admin, iconos filled/outline) */}
       <nav
-        aria-label="Navegación principal EVOLU"
-        className="flex-1 space-y-2.5 px-3 py-2.5"
+        aria-label="Navegación principal Creciendo Contigo"
+        className="flex-1 space-y-2 py-2.5 pl-3"
       >
         {NAV_GROUPS.map((group) => {
           const visibleItems = context.rol
@@ -246,7 +243,7 @@ function SidebarContent({
 
           return (
             <div key={group.title}>
-              <p className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/50">
+              <p className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/45">
                 {group.title}
               </p>
               <ul className="space-y-0.5">
@@ -260,10 +257,10 @@ function SidebarContent({
                         href={item.href}
                         onClick={onNavigate}
                         aria-current={active ? "page" : undefined}
-                        className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] transition-all duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-white/35 ${
+                        className={`group flex items-center justify-between gap-2 rounded-l-2xl py-1.5 pr-3 pl-2.5 text-[12.5px] transition-all duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-inset focus:ring-white/35 ${
                           active
-                            ? "bg-white font-semibold text-[#232D5C] shadow-xs"
-                            : "font-medium text-white/80 hover:bg-white/10 hover:text-white"
+                            ? "bg-[#F4F6FA] font-bold text-[#0B1D3A]"
+                            : "mr-2 rounded-r-xl font-medium text-white/80 hover:bg-white/10 hover:text-white"
                         }`}
                       >
                         <span className="flex min-w-0 items-center gap-2">
@@ -271,7 +268,7 @@ function SidebarContent({
                             filled={active}
                             className={`h-4 w-4 shrink-0 transition-colors duration-150 ${
                               active
-                                ? "text-[#232D5C]"
+                                ? "text-[#0B1D3A]"
                                 : "text-white/65 group-hover:text-white"
                             }`}
                           />
@@ -291,7 +288,7 @@ function SidebarContent({
                           <span
                             className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                               active
-                                ? "bg-[#232D5C]/10 text-[#232D5C]"
+                                ? "bg-[#0B1D3A]/10 text-[#0B1D3A]"
                                 : "bg-white/10 text-white/75"
                             }`}
                           >
@@ -309,7 +306,7 @@ function SidebarContent({
       </nav>
 
       {/* 4. Perfil de usuario completo y compacto (sin truncamientos + Sesión activa) */}
-      <div className="mt-auto border-t border-white/10 bg-[#1d254c]/60 px-3.5 py-2.5">
+      <div className="mt-auto border-t border-white/10 bg-[#07142A]/55 px-3.5 py-2.5">
         <div
           className="flex items-start gap-2.5"
           title={
@@ -401,30 +398,30 @@ export function AppShell({
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-[#3F3F3F]">
+    <div className="min-h-screen bg-[#F4F6FA] text-[#3F3F3F]">
       {/* Sidebar fija en escritorio */}
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:block lg:w-[272px]">
+      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:block lg:w-[260px]">
         <SidebarContent context={context} />
       </aside>
 
       {/* Barra superior móvil */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-[#232D5C] px-4 py-3 text-white shadow-xs lg:hidden">
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-xs font-black text-[#232D5C]">
-            EV
-            <span
-              aria-hidden="true"
-              className="absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full bg-[#E81C23] ring-2 ring-[#232D5C]"
-            />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <p className="text-sm font-bold leading-none">EVOLU</p>
-              <span className="rounded bg-white/12 px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/90">
-                SHALOM
-              </span>
-            </div>
-            <p className="mt-0.5 text-[11px] text-white/70">People Analytics</p>
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-white/10 bg-[#0B1D3A] px-4 py-2.5 text-white shadow-xs lg:hidden">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Image
+            src="/images/creciendo-contigo-logo.png"
+            alt="Creciendo Contigo"
+            width={450}
+            height={316}
+            priority
+            className="h-8 w-auto shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]"
+          />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold leading-none">
+              Creciendo Contigo
+            </p>
+            <p className="mt-0.5 truncate text-[10.5px] text-white/70">
+              Shalom - Desarrollo y Aprendizaje
+            </p>
           </div>
         </div>
         <button
@@ -458,8 +455,8 @@ export function AppShell({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Menú de navegación EVOLU"
-          className={`relative z-10 flex w-[288px] max-w-[85vw] flex-col shadow-2xl transition-transform duration-200 ease-out ${
+          aria-label="Menú de navegación Creciendo Contigo"
+          className={`relative z-10 flex w-[284px] max-w-[85vw] flex-col shadow-2xl transition-transform duration-200 ease-out ${
             mobileOpen ? "translate-x-0" : "-translate-x-full"
           }`}
         >
@@ -473,8 +470,8 @@ export function AppShell({
       </div>
 
       {/* Área principal */}
-      <main className="min-h-screen lg:pl-[272px]">
-        <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      <main className="min-h-screen lg:pl-[260px]">
+        <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
           {children}
         </div>
       </main>

@@ -176,7 +176,7 @@ export function TalentoClient({
           type="button"
           onClick={handleExportCsv}
           disabled={filtered.length === 0}
-          className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-[#3F3F3F] shadow-2xs transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#0B1D3A] shadow-xs transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           Exportar vista ({filtered.length})
         </button>
@@ -184,14 +184,14 @@ export function TalentoClient({
           type="button"
           onClick={handleRefresh}
           disabled={isRefreshing}
-          className="rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#1b2349] disabled:opacity-60"
+          className="rounded-xl bg-[#E81C23] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#C8161C] disabled:opacity-60"
         >
           {isRefreshing ? "Actualizando..." : "Actualizar lectura"}
         </button>
       </div>
 
       {/* Barra de filtros */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
           <div className="relative lg:col-span-1">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -200,7 +200,7 @@ export function TalentoClient({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar colaborador, DNI o agencia..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50/50 py-2 pr-3 pl-9 text-sm text-[#3F3F3F] outline-none transition focus:border-[#232D5C] focus:bg-white"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2 pr-3 pl-9 text-sm text-[#0B1D3A] outline-none transition focus:border-[#0B1D3A] focus:bg-white"
             />
           </div>
 
@@ -208,7 +208,7 @@ export function TalentoClient({
             value={puestoObjetivo}
             onChange={(e) => setPuestoObjetivo(e.target.value)}
             aria-label="Filtrar por puesto objetivo"
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-[#0B1D3A] outline-none focus:border-[#0B1D3A]"
           >
             <option value="">Puesto objetivo (Todos)</option>
             {puestosObjetivo.map((puesto) => (
@@ -222,7 +222,7 @@ export function TalentoClient({
             value={nineBox}
             onChange={(e) => setNineBox(e.target.value)}
             aria-label="Filtrar por cuadrante Nine Box"
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-[#0B1D3A] outline-none focus:border-[#0B1D3A]"
           >
             <option value="">Nine Box (Todos)</option>
             {CUADRANTES_NINE_BOX.map((box) => (
@@ -236,7 +236,7 @@ export function TalentoClient({
             value={readiness}
             onChange={(e) => setReadiness(e.target.value as "" | Readiness)}
             aria-label="Filtrar por Readiness"
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-[#0B1D3A] outline-none focus:border-[#0B1D3A]"
           >
             <option value="">Readiness (Todos)</option>
             {(["ready_now", "ready_soon", "ready_later", "not_ready"] as const).map(
@@ -252,7 +252,7 @@ export function TalentoClient({
             value={brecha}
             onChange={(e) => setBrecha(e.target.value as "" | NivelBrecha)}
             aria-label="Filtrar por Brecha"
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-[#3F3F3F] outline-none focus:border-[#232D5C]"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-[#0B1D3A] outline-none focus:border-[#0B1D3A]"
           >
             <option value="">Brecha (Todas)</option>
             <option value="sin_brecha">Sin brecha</option>
@@ -263,7 +263,7 @@ export function TalentoClient({
 
         <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
           <span>
-            Mostrando <strong className="text-slate-800">{filtered.length}</strong>{" "}
+            Mostrando <strong className="text-[#0B1D3A]">{filtered.length}</strong>{" "}
             de {initialRows.length} colaborador(es)
             {rol === "evaluador" ? " en tu agencia" : ""}
           </span>
@@ -271,7 +271,7 @@ export function TalentoClient({
             <button
               type="button"
               onClick={resetFilters}
-              className="font-medium text-[#232D5C] hover:text-[#1b2349]"
+              className="font-semibold text-[#E81C23] hover:text-[#C8161C]"
             >
               Limpiar filtros
             </button>
@@ -280,10 +280,10 @@ export function TalentoClient({
       </section>
 
       {/* Tabla principal */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <thead className="bg-[#0B1D3A] text-xs font-semibold text-white">
               <tr>
                 <th className="px-5 py-3.5">Colaborador</th>
                 <th className="px-4 py-3.5">Puesto actual</th>

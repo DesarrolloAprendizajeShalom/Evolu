@@ -19,63 +19,78 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div>
+        <div
+          aria-hidden="true"
+          className="mb-2 h-[3px] w-10 rounded-full bg-[#E81C23]"
+        />
         {eyebrow ? (
-          <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#232D5C]/75">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#E81C23]/80" />
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#0B1D3A]/60">
             {eyebrow}
           </p>
         ) : null}
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#232D5C]">
+        <h1 className="mt-0.5 text-2xl font-extrabold tracking-tight text-[#0B1D3A] sm:text-[28px]">
           {title}
         </h1>
         {description ? (
-          <p className="mt-1 text-sm text-[#3F3F3F]/75">{description}</p>
+          <p className="mt-1 text-sm text-slate-600">{description}</p>
         ) : null}
       </div>
       {actions ? (
-        <div className="flex flex-wrap items-center gap-2.5">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2.5 sm:pt-3">{actions}</div>
       ) : null}
     </div>
   );
 }
 
-type AccentTone = "blue" | "emerald" | "amber" | "rose" | "slate" | "indigo";
+type AccentTone = "blue" | "emerald" | "amber" | "rose" | "slate" | "indigo" | "sky";
 
 const TONE_STYLES: Record<
   AccentTone,
-  { border: string; value: string; dot: string }
+  { surface: string; value: string; label: string; helper: string }
 > = {
   blue: {
-    border: "border-t-[#232D5C]",
-    value: "text-[#232D5C]",
-    dot: "bg-[#232D5C]",
+    surface: "border-[#DCE6F5] bg-[#EFF4FB]",
+    value: "text-[#0B1D3A]",
+    label: "text-[#0B1D3A]",
+    helper: "text-slate-500",
   },
   indigo: {
-    border: "border-t-[#232D5C]/70",
-    value: "text-[#232D5C]",
-    dot: "bg-[#232D5C]/70",
+    surface: "border-[#C7D2FE] bg-[#EEF2FF]",
+    value: "text-[#3730A3]",
+    label: "text-[#0B1D3A]",
+    helper: "text-slate-500",
+  },
+  sky: {
+    surface: "border-[#BAE6FD] bg-[#F0F9FF]",
+    value: "text-[#0369A1]",
+    label: "text-[#0B1D3A]",
+    helper: "text-slate-500",
   },
   emerald: {
-    border: "border-t-emerald-700/75",
-    value: "text-[#3F3F3F]",
-    dot: "bg-emerald-700/75",
+    surface: "border-[#D1FADF] bg-[#ECFDF3]",
+    value: "text-[#15803D]",
+    label: "text-[#0B1D3A]",
+    helper: "text-slate-500",
   },
   amber: {
-    border: "border-t-amber-600/75",
-    value: "text-[#3F3F3F]",
-    dot: "bg-amber-600/75",
+    surface: "border-[#FED7AA] bg-[#FFF7ED]",
+    value: "text-[#C2410C]",
+    label: "text-[#0B1D3A]",
+    helper: "text-slate-500",
   },
   rose: {
-    border: "border-t-[#E81C23]/80",
-    value: "text-[#3F3F3F]",
-    dot: "bg-[#E81C23]/80",
+    surface: "border-[#FECACA] bg-[#FEF2F2]",
+    value: "text-[#E81C23]",
+    label: "text-[#0B1D3A]",
+    helper: "text-slate-500",
   },
   slate: {
-    border: "border-t-[#3F3F3F]/50",
-    value: "text-[#3F3F3F]",
-    dot: "bg-[#3F3F3F]/60",
+    surface: "border-slate-200 bg-white",
+    value: "text-[#0B1D3A]",
+    label: "text-[#0B1D3A]",
+    helper: "text-slate-500",
   },
 };
 
@@ -95,25 +110,22 @@ export function KpiCard({
   const style = TONE_STYLES[tone];
   return (
     <div
-      className={`rounded-xl border border-slate-200 border-t-2 bg-white shadow-2xs ${style.border} ${
-        compact ? "p-3.5" : "p-4"
+      className={`rounded-2xl border ${style.surface} ${
+        compact ? "p-4" : "p-5"
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[#3F3F3F]/70">
-          {label}
-        </p>
-        <span className={`h-2 w-2 shrink-0 rounded-full ${style.dot}`} />
-      </div>
       <p
-        className={`mt-2 font-bold tracking-tight ${style.value} ${
-          compact ? "text-xl" : "text-2xl"
+        className={`font-extrabold leading-none tracking-tight ${style.value} ${
+          compact ? "text-2xl" : "text-3xl"
         }`}
       >
         {value}
       </p>
+      <p className={`mt-1.5 text-sm font-bold leading-snug ${style.label}`}>
+        {label}
+      </p>
       {helper ? (
-        <p className="mt-1 text-xs text-[#3F3F3F]/70">{helper}</p>
+        <p className={`mt-0.5 text-xs ${style.helper}`}>{helper}</p>
       ) : null}
     </div>
   );
@@ -122,26 +134,26 @@ export function KpiCard({
 const READINESS_META: Record<Readiness, { label: string; className: string }> = {
   ready_now: {
     label: "Ready Now",
-    className: "bg-emerald-50/80 text-emerald-800 ring-emerald-200",
+    className: "bg-[#ECFDF3] text-[#15803D] ring-[#D1FADF]",
   },
   ready_soon: {
     label: "Ready Soon",
-    className: "bg-[#232D5C]/10 text-[#232D5C] ring-[#232D5C]/25",
+    className: "bg-[#FFF7ED] text-[#C2410C] ring-[#FED7AA]",
   },
   ready_later: {
     label: "Ready Later",
-    className: "bg-amber-50/80 text-amber-800 ring-amber-200",
+    className: "bg-[#F0F9FF] text-[#0369A1] ring-[#BAE6FD]",
   },
   not_ready: {
     label: "Not Ready",
-    className: "bg-slate-100 text-[#3F3F3F] ring-slate-200",
+    className: "bg-[#FEF2F2] text-[#E81C23] ring-[#FECACA]",
   },
 };
 
 export function ReadinessBadge({ value }: { value: Readiness | null }) {
   if (!value) {
     return (
-      <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-[#3F3F3F]/70 ring-1 ring-inset ring-slate-200">
+      <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
         Sin definir
       </span>
     );
@@ -149,7 +161,7 @@ export function ReadinessBadge({ value }: { value: Readiness | null }) {
   const meta = READINESS_META[value];
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${meta.className}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${meta.className}`}
     >
       {meta.label}
     </span>
@@ -159,22 +171,22 @@ export function ReadinessBadge({ value }: { value: Readiness | null }) {
 const BRECHA_META: Record<NivelBrecha, { label: string; className: string }> = {
   sin_brecha: {
     label: "Sin brecha",
-    className: "bg-emerald-50/80 text-emerald-800 ring-emerald-200",
+    className: "bg-[#ECFDF3] text-[#15803D] ring-[#D1FADF]",
   },
   moderada: {
     label: "Moderada",
-    className: "bg-amber-50/80 text-amber-800 ring-amber-200",
+    className: "bg-[#FFF7ED] text-[#C2410C] ring-[#FED7AA]",
   },
   critica: {
     label: "Crítica",
-    className: "bg-[#E81C23]/20 text-[#3F3F3F] ring-[#E81C23]/50",
+    className: "bg-[#FEF2F2] text-[#E81C23] ring-[#FECACA]",
   },
 };
 
 export function BrechaBadge({ value }: { value: NivelBrecha | null }) {
   if (!value) {
     return (
-      <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-[#3F3F3F]/70 ring-1 ring-inset ring-slate-200">
+      <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
         Pendiente
       </span>
     );
@@ -182,7 +194,7 @@ export function BrechaBadge({ value }: { value: NivelBrecha | null }) {
   const meta = BRECHA_META[value];
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${meta.className}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${meta.className}`}
     >
       {meta.label}
     </span>
@@ -259,8 +271,8 @@ export function EmptyTableRow({
   return (
     <tr>
       <td colSpan={colSpan} className="px-6 py-12 text-center">
-        <p className="text-sm font-semibold text-[#232D5C]">{title}</p>
-        <p className="mx-auto mt-1 max-w-md text-xs text-[#3F3F3F]/75">
+        <p className="text-sm font-bold text-[#0B1D3A]">{title}</p>
+        <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
           {description}
         </p>
       </td>
@@ -350,24 +362,23 @@ export function RoleRestrictedNotice({
   fallbackLabel?: string;
 }) {
   return (
-    <section className="rounded-xl border border-[#E81C23]/40 bg-white p-6 shadow-2xs">
+    <section className="rounded-2xl border border-[#FECACA] bg-white p-6 shadow-xs">
+      <div className="mb-2 h-[3px] w-10 rounded-full bg-[#E81C23]" />
       <p className="text-xs font-semibold uppercase tracking-wider text-[#E81C23]">
         Permisos limitados
       </p>
-      <h2 className="mt-1 text-lg font-bold text-[#232D5C]">{title}</h2>
-      <p className="mt-1.5 max-w-2xl text-sm text-[#3F3F3F]/80">
-        {description}
-      </p>
+      <h2 className="mt-1 text-lg font-extrabold text-[#0B1D3A]">{title}</h2>
+      <p className="mt-1.5 max-w-2xl text-sm text-slate-600">{description}</p>
       <div className="mt-4 flex flex-wrap gap-2.5">
         <Link
           href={fallbackHref}
-          className="inline-flex items-center rounded-lg bg-[#232D5C] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#1b2349]"
+          className="inline-flex items-center rounded-xl bg-[#E81C23] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#C8161C]"
         >
           {fallbackLabel}
         </Link>
         <Link
           href="/mis-evaluaciones"
-          className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-[#3F3F3F] transition hover:bg-slate-50"
+          className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-[#0B1D3A] transition hover:bg-slate-50"
         >
           Mis evaluaciones
         </Link>

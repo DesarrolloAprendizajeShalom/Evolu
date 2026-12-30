@@ -1,4 +1,5 @@
 import { io } from "next/cache";
+import { getCurrentSystemProfile } from "@/lib/auth";
 import {
   MOTIVO_DESCARTE_LABELS,
   type CatalogoPosicionPadron,
@@ -87,29 +88,20 @@ export async function getSidebarContext(): Promise<SidebarContextData> {
   };
 
   try {
-    await io();
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const profile = await getCurrentSystemProfile();
 
     let userName = fallback.userName;
     let userEmail = fallback.userEmail;
     let roleLabel = fallback.roleLabel;
     let rol: RolUsuario | null = null;
     let agenciaSede: string | null = null;
-    const isAuthenticated = Boolean(user);
+    const isAuthenticated = Boolean(profile);
 
-    if (user) {
-      userEmail = user.email ?? fallback.userEmail;
-      userName = user.email?.split("@")[0] ?? fallback.userName;
+    if (profile) {
+      userEmail = profile.email ?? fallback.userEmail;
+      userName = profile.email?.split("@")[0] ?? fallback.userName;
 
-      const { data: sysUser } = await supabase
-        .from("usuarios_sistema")
-        .select("nombre_completo, rol, agencia_sede, activo")
-        .eq("auth_user_id", user.id)
-        .maybeSingle();
-
+      const sysUser = profile.systemUser;
       if (sysUser?.nombre_completo) {
         userName = sysUser.nombre_completo;
       }
@@ -128,6 +120,7 @@ export async function getSidebarContext(): Promise<SidebarContextData> {
 
     let pendingPostulaciones = 0;
     if (rol === "admin" || rol === "desarrollador") {
+      const supabase = await createClient();
       const { count } = await supabase
         .from("postulaciones")
         .select("id", { count: "exact", head: true })
@@ -253,6 +246,36 @@ export async function getResultadosTalento(): Promise<
   }
 }
 
+const ASIGNACION_SUMMARY_COLUMNS =
+  "id, postulacion_id, ciclo_id, colaborador_id, instrumento_id, evaluador_id, responsable_rol, orden_en_puesto, dias_plazo, obligatoria, estado, puntaje_porcentaje, puntaje_bruto_obtenido, min_posible, max_posible, puntaje_bruto_pct, puntaje_normalizado_pct, puntaje_riesgo_pct, puntaje_favorable_pct, tiene_alerta_critica, notas_evidencia, fecha_inicio_habilitacion, fecha_limite, completado_at, created_at, updated_at";
+
+function hydrateAsignacionSummary(
+  rows: Array<Record<string, unknown>> | null | undefined,
+): EvaluacionAsignacion[] {
+  return (rows ?? []).map((row) => ({
+    ...(row as unknown as EvaluacionAsignacion),
+    respuestas_detalle:
+      (row.respuestas_detalle as Record<string, unknown> | undefined) ?? {},
+  }));
+}
+
+export async function getInstrumentos(): Promise<EvaluacionInstrumento[]> {
+  try {
+    await io();
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("evaluaciones_instrumentos")
+      .select("*")
+      .order("orden_base", { ascending: true })
+      .order("codigo", { ascending: true });
+
+    if (error || !data) return [];
+    return data as EvaluacionInstrumento[];
+  } catch {
+    return [];
+  }
+}
+
 export async function getInstrumentosYAsignaciones(): Promise<{
   instrumentos: EvaluacionInstrumento[];
   asignaciones: EvaluacionAsignacion[];
@@ -265,12 +288,16 @@ export async function getInstrumentosYAsignaciones(): Promise<{
         .from("evaluaciones_instrumentos")
         .select("*")
         .order("codigo", { ascending: true }),
-      supabase.from("evaluaciones_asignaciones").select("*"),
+      supabase
+        .from("evaluaciones_asignaciones")
+        .select(ASIGNACION_SUMMARY_COLUMNS),
     ]);
 
     return {
       instrumentos: (instRes.data as EvaluacionInstrumento[] | null) ?? [],
-      asignaciones: (asigRes.data as EvaluacionAsignacion[] | null) ?? [],
+      asignaciones: hydrateAsignacionSummary(
+        asigRes.data as unknown as Array<Record<string, unknown>> | null,
+      ),
     };
   } catch {
     return { instrumentos: [], asignaciones: [] };
@@ -511,7 +538,9 @@ export async function getPostulacionesWorkspaceData(): Promise<PostulacionesWork
         .select("*")
         .order("puesto_objetivo", { ascending: true })
         .order("orden", { ascending: true }),
-      supabase.from("evaluaciones_asignaciones").select("*"),
+      supabase
+        .from("evaluaciones_asignaciones")
+        .select(ASIGNACION_SUMMARY_COLUMNS),
       supabase.from("resultados_talento").select("*"),
       supabase
         .from("configuracion_modelo")
@@ -537,7 +566,9 @@ export async function getPostulacionesWorkspaceData(): Promise<PostulacionesWork
       oportunidades: (opRes.data as OportunidadInterna[] | null) ?? [],
       instrumentos: (instRes.data as EvaluacionInstrumento[] | null) ?? [],
       puestoConfigs: (puestoCfgRes.data as EvaluacionPuestoConfig[] | null) ?? [],
-      asignaciones: (asigRes.data as EvaluacionAsignacion[] | null) ?? [],
+      asignaciones: hydrateAsignacionSummary(
+        asigRes.data as unknown as Array<Record<string, unknown>> | null,
+      ),
       resultadosTalento:
         (resTalentoRes.data as ResultadoTalento[] | null) ?? [],
       motivosDescarte: extractMotivosCatalog(cfgMap.get("motivos_descarte")),
@@ -881,6 +912,13 @@ const VALID_STATUS_ERP = new Set<StatusErp>([
   "no inicio laboral",
 ]);
 
+const PADRON_STATS_TTL_MS = 60_000;
+let padronStatsCache: {
+  expiresAt: number;
+  stats: PadronPaginadoResult["stats"];
+  ultimaSyncAt: string | null;
+} | null = null;
+
 function sanitizePostgrestLike(value: string): string {
   return value
     .replace(/[%\\"']/g, "")
@@ -986,38 +1024,38 @@ export async function getPadronPaginado(
       .order("nombres_apellidos", { ascending: true })
       .range(from, to);
 
-    const [
-      listRes,
-      totalRes,
-      activosRes,
-      inactivosRes,
-      otrosRes,
-      lastSyncRes,
-      logsRes,
-    ] = await Promise.all([
+    const nowMs = Date.now();
+    const canUseCachedStats =
+      isStaff && padronStatsCache !== null && padronStatsCache.expiresAt > nowMs;
+
+    const [listRes, fetchedStats, logsRes] = await Promise.all([
       listQuery,
-      supabase
-        .from("padron_colaboradores")
-        .select("id", { count: "exact", head: true }),
-      supabase
-        .from("padron_colaboradores")
-        .select("id", { count: "exact", head: true })
-        .eq("status_erp", "active"),
-      supabase
-        .from("padron_colaboradores")
-        .select("id", { count: "exact", head: true })
-        .eq("status_erp", "inactive"),
-      supabase
-        .from("padron_colaboradores")
-        .select("id", { count: "exact", head: true })
-        .in("status_erp", ["no reportado", "no inicio laboral"]),
-      supabase
-        .from("padron_colaboradores")
-        .select("ultima_sync_at")
-        .not("ultima_sync_at", "is", null)
-        .order("ultima_sync_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+      canUseCachedStats
+        ? Promise.resolve(null)
+        : Promise.all([
+            supabase
+              .from("padron_colaboradores")
+              .select("id", { count: "exact", head: true }),
+            supabase
+              .from("padron_colaboradores")
+              .select("id", { count: "exact", head: true })
+              .eq("status_erp", "active"),
+            supabase
+              .from("padron_colaboradores")
+              .select("id", { count: "exact", head: true })
+              .eq("status_erp", "inactive"),
+            supabase
+              .from("padron_colaboradores")
+              .select("id", { count: "exact", head: true })
+              .in("status_erp", ["no reportado", "no inicio laboral"]),
+            supabase
+              .from("padron_colaboradores")
+              .select("ultima_sync_at")
+              .not("ultima_sync_at", "is", null)
+              .order("ultima_sync_at", { ascending: false })
+              .limit(1)
+              .maybeSingle(),
+          ]),
       isStaff
         ? supabase
             .from("sync_padron_logs")
@@ -1026,6 +1064,42 @@ export async function getPadronPaginado(
             .limit(6)
         : Promise.resolve({ data: [] as SyncPadronLog[] }),
     ]);
+
+    let stats: PadronPaginadoResult["stats"];
+    let ultimaSyncAt: string | null;
+
+    if (canUseCachedStats && padronStatsCache) {
+      stats = padronStatsCache.stats;
+      ultimaSyncAt = padronStatsCache.ultimaSyncAt;
+    } else if (fetchedStats) {
+      const [totalRes, activosRes, inactivosRes, otrosRes, lastSyncRes] =
+        fetchedStats;
+      stats = {
+        total: totalRes.count ?? 0,
+        activos: activosRes.count ?? 0,
+        inactivos: inactivosRes.count ?? 0,
+        otros: otrosRes.count ?? 0,
+      };
+      ultimaSyncAt =
+        (lastSyncRes.data?.ultima_sync_at as string | null) ?? null;
+
+      if (
+        isStaff &&
+        !totalRes.error &&
+        !activosRes.error &&
+        !inactivosRes.error &&
+        !otrosRes.error
+      ) {
+        padronStatsCache = {
+          expiresAt: Date.now() + PADRON_STATS_TTL_MS,
+          stats,
+          ultimaSyncAt,
+        };
+      }
+    } else {
+      stats = { total: 0, activos: 0, inactivos: 0, otros: 0 };
+      ultimaSyncAt = null;
+    }
 
     const baseRows = (listRes.data as PadronColaborador[] | null) ?? [];
     const totalCount = listRes.count ?? 0;
@@ -1068,15 +1142,9 @@ export async function getPadronPaginado(
       pageSize,
       totalPages,
       canViewSalary,
-      stats: {
-        total: totalRes.count ?? 0,
-        activos: activosRes.count ?? 0,
-        inactivos: inactivosRes.count ?? 0,
-        otros: otrosRes.count ?? 0,
-      },
+      stats,
       syncLogs: (logsRes.data as SyncPadronLog[] | null) ?? [],
-      ultimaSyncAt:
-        (lastSyncRes.data?.ultima_sync_at as string | null) ?? null,
+      ultimaSyncAt,
     };
   } catch {
     return emptyResult;

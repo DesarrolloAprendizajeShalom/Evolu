@@ -3,7 +3,7 @@ import { PageHeader, RoleRestrictedNotice } from "@/components/ui/primitives";
 import { checkModuleAccess } from "@/lib/auth";
 import {
   getBandejaAsignacionesParaRol,
-  getInstrumentosYAsignaciones,
+  getInstrumentos,
 } from "@/lib/supabase/queries";
 import { EvaluacionesClient } from "./evaluaciones-client";
 
@@ -20,8 +20,8 @@ async function EvaluacionesData() {
     );
   }
 
-  const [{ instrumentos }, asignaciones] = await Promise.all([
-    getInstrumentosYAsignaciones(),
+  const [instrumentos, asignaciones] = await Promise.all([
+    getInstrumentos(),
     getBandejaAsignacionesParaRol(access.rol),
   ]);
   return (

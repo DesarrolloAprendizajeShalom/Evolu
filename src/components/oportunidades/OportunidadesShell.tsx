@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -19,7 +20,11 @@ import {
   formatDateDDMMYYYY,
   splitAreaSede,
 } from "./helpers";
-import { ModalOportunidad } from "./ModalOportunidad";
+
+const ModalOportunidad = dynamic(
+  () => import("./ModalOportunidad").then((m) => m.ModalOportunidad),
+  { ssr: false },
+);
 
 export function OportunidadesShell({
   oportunidades,

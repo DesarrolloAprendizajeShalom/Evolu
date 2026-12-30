@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { XIcon } from "@/components/icons";
@@ -19,12 +20,16 @@ import {
   gestionarExpedienteAction,
   type PostulacionActionResult,
 } from "@/app/(evolu)/postulaciones/actions";
-import { ModalRevisarSolicitud } from "./ModalRevisarSolicitud";
 import { TabAlertasSeguimiento } from "./TabAlertasSeguimiento";
 import { TabControlEvaluaciones } from "./TabControlEvaluaciones";
 import { TabExpedientes } from "./TabExpedientes";
 import { TabSolicitudesDA } from "./TabSolicitudesDA";
 import { getPuestoObjetivo } from "./helpers";
+
+const ModalRevisarSolicitud = dynamic(
+  () => import("./ModalRevisarSolicitud").then((m) => m.ModalRevisarSolicitud),
+  { ssr: false },
+);
 
 type TabId = "solicitudes" | "expedientes" | "control" | "alertas";
 

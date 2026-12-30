@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,13 +9,17 @@ import type {
   NineBoxEstadoProgramaResumen,
   NineBoxWorkspaceData,
 } from "@/lib/supabase/queries";
-import { FichaTalentoDrawer } from "./FichaTalentoDrawer";
 import { NineBoxBandejaIncompletos } from "./NineBoxBandejaIncompletos";
 import {
   NineBoxFiltersBar,
   type NineBoxFilterState,
 } from "./NineBoxFiltersBar";
 import { NineBoxGrid3x3, resolveCuadranteDef } from "./NineBoxGrid3x3";
+
+const FichaTalentoDrawer = dynamic(
+  () => import("./FichaTalentoDrawer").then((m) => m.FichaTalentoDrawer),
+  { ssr: false },
+);
 
 const INITIAL_FILTERS: NineBoxFilterState = {
   search: "",

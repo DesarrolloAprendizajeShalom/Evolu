@@ -1,5 +1,6 @@
 import { io } from "next/cache";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import type { RolUsuario, UsuarioSistema } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/server";
 
@@ -36,10 +37,10 @@ export function getSafeRedirectPath(
 
 /**
  * Returns the verified authenticated user from Supabase Auth, or null.
- * Must be called inside a Server Component wrapped in <Suspense>, a Server Action,
- * or a Route Handler (reads request cookies).
+ * Deduplicated per request with React.cache() so layout, sidebar, and page
+ * share a single Auth round-trip.
  */
-export async function getCurrentUser() {
+export const getCurrentUser = cache(async () => {
   await io();
   const supabase = await createClient();
   const {
@@ -52,7 +53,7 @@ export async function getCurrentUser() {
   }
 
   return user;
-}
+});
 
 /**
  * Requires a verified authenticated user, redirecting to /login otherwise.
@@ -71,36 +72,34 @@ export async function requireAuth(redirectTo = "/login") {
 
 /**
  * Returns the current authenticated user along with their active system profile
- * in public.usuarios_sistema.
+ * in public.usuarios_sistema. Deduplicated per request with React.cache().
  */
-export async function getCurrentSystemProfile(): Promise<{
-  authUserId: string;
-  email: string | null;
-  systemUser: UsuarioSistema | null;
-} | null> {
-  await io();
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
+export const getCurrentSystemProfile = cache(
+  async (): Promise<{
+    authUserId: string;
+    email: string | null;
+    systemUser: UsuarioSistema | null;
+  } | null> => {
+    const user = await getCurrentUser();
 
-  if (error || !user) {
-    return null;
-  }
+    if (!user) {
+      return null;
+    }
 
-  const { data: systemUser } = await supabase
-    .from("usuarios_sistema")
-    .select("*")
-    .eq("auth_user_id", user.id)
-    .maybeSingle();
+    const supabase = await createClient();
+    const { data: systemUser } = await supabase
+      .from("usuarios_sistema")
+      .select("*")
+      .eq("auth_user_id", user.id)
+      .maybeSingle();
 
-  return {
-    authUserId: user.id,
-    email: user.email ?? null,
-    systemUser: (systemUser as UsuarioSistema | null) ?? null,
-  };
-}
+    return {
+      authUserId: user.id,
+      email: user.email ?? null,
+      systemUser: (systemUser as UsuarioSistema | null) ?? null,
+    };
+  },
+);
 
 export async function checkModuleAccess(allowedRoles: RolUsuario[]): Promise<{
   allowed: boolean;

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import {
   useEffect,
@@ -174,6 +174,23 @@ function getInitials(name: string) {
   return name.slice(0, 2).toUpperCase() || "EV";
 }
 
+function LinkPendingHint({ active }: { active: boolean }) {
+  const { pending } = useLinkStatus();
+  if (!pending || active) return null;
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-1.5 left-0 w-[3px] animate-pulse rounded-full bg-[#E81C23]"
+      />
+      <span
+        aria-hidden="true"
+        className="ml-1 inline-block h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-white/80"
+      />
+    </>
+  );
+}
+
 function SidebarContent({
   context,
   onNavigate,
@@ -257,7 +274,7 @@ function SidebarContent({
                         href={item.href}
                         onClick={onNavigate}
                         aria-current={active ? "page" : undefined}
-                        className={`group flex items-center justify-between gap-2 rounded-l-2xl py-1.5 pr-3 pl-2.5 text-[12.5px] transition-all duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-inset focus:ring-white/35 ${
+                        className={`group relative flex items-center justify-between gap-2 rounded-l-2xl py-1.5 pr-3 pl-2.5 text-[12.5px] transition-all duration-150 ease-out focus:outline-none focus:ring-2 focus:ring-inset focus:ring-white/35 ${
                           active
                             ? "bg-[#F4F6FA] font-bold text-[#0B1D3A]"
                             : "mr-2 rounded-r-xl font-medium text-white/80 hover:bg-white/10 hover:text-white"
@@ -275,6 +292,7 @@ function SidebarContent({
                           <span className="leading-tight whitespace-nowrap">
                             {item.label}
                           </span>
+                          <LinkPendingHint active={active} />
                         </span>
 
                         {item.showPendingBadge ? (

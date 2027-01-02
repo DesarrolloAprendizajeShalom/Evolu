@@ -5,9 +5,11 @@ import { revalidatePath } from "next/cache";
 import { checkModuleAccess } from "@/lib/auth";
 import { normalizeDni } from "@/lib/auth-identifiers";
 import {
+  asegurarEvaluadorParaAgencia,
   programarEvaluacionesDesdeMatriz,
   resolverEncargadoParaColaborador,
 } from "@/lib/evaluaciones/programacion";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   EstadoExpediente,
   EtapaPostulacion,
@@ -126,7 +128,7 @@ export async function revisarPostulacionAction(
         encargado_asignado_id,
         detalle_validacion_auto,
         oportunidad:oportunidades_internas (puesto_objetivo),
-        colaborador:padron_colaboradores (encargado_id, agencia_sede)
+        colaborador:padron_colaboradores (dni, encargado_id, agencia_sede)
       `,
       )
       .eq("id", postulacionId)
@@ -202,11 +204,24 @@ export async function revisarPostulacionAction(
 
     const agenciaSnapshot =
       postulacion.agencia_snapshot ?? colaboradorData?.agencia_sede ?? null;
-    const encargadoId = await resolverEncargadoParaColaborador(supabase, {
-      encargadoId:
-        postulacion.encargado_asignado_id ?? colaboradorData?.encargado_id,
-      agenciaSede: agenciaSnapshot,
-    });
+
+    let encargadoId: string | null =
+      postulacion.encargado_asignado_id ?? colaboradorData?.encargado_id ?? null;
+    let evaluadorInfo = "";
+    let debeRevalidarUsuarios = false;
+
+    if (decision === "aprobar") {
+      const adminClient = createAdminClient();
+      const prov = await asegurarEvaluadorParaAgencia(adminClient, {
+        encargadoId,
+        agenciaSede: agenciaSnapshot,
+        postulanteDni: (colaboradorData?.dni as string | null) ?? null,
+      });
+      encargadoId = prov.encargadoId;
+      evaluadorInfo = prov.mensaje;
+      debeRevalidarUsuarios =
+        prov.estado === "creado" || prov.estado === "promovido";
+    }
 
     const updatePayload =
       decision === "aprobar"
@@ -257,12 +272,15 @@ export async function revisarPostulacionAction(
 
     revalidatePostulacionesRoutes();
     revalidatePath("/mis-evaluaciones");
+    if (debeRevalidarUsuarios) {
+      revalidatePath("/usuarios");
+    }
 
     return {
       ok: true,
       message:
         decision === "aprobar"
-          ? `Solicitud ${postulacion.codigo_solicitud} aprobada (${codigoExpediente}).${programadasInfo}`
+          ? `Solicitud ${postulacion.codigo_solicitud} aprobada (${codigoExpediente}).${programadasInfo}${evaluadorInfo}`
           : `Solicitud ${postulacion.codigo_solicitud} rechazada y registrada en el historial.`,
     };
   } catch (err) {
@@ -362,10 +380,16 @@ export async function crearPostulacionManualAction(input: {
       puestoObjetivo = op.puesto_objetivo;
     }
 
-    const encargadoId = await resolverEncargadoParaColaborador(supabase, {
+    const adminClient = createAdminClient();
+    const provManual = await asegurarEvaluadorParaAgencia(adminClient, {
       encargadoId: colaborador.encargado_id,
       agenciaSede: colaborador.agencia_sede,
+      postulanteDni: colaborador.dni,
     });
+    const encargadoId = provManual.encargadoId;
+    if (provManual.estado === "creado" || provManual.estado === "promovido") {
+      revalidatePath("/usuarios");
+    }
 
     const nowIso = new Date().toISOString();
     const codigoSolicitud = generateCodigoSolicitud();
@@ -421,7 +445,7 @@ export async function crearPostulacionManualAction(input: {
     revalidatePath("/mis-evaluaciones");
     return {
       ok: true,
-      message: `Expediente ${codigoExpediente} creado para ${colaborador.nombres_apellidos}.${msgExtra}`,
+      message: `Expediente ${codigoExpediente} creado para ${colaborador.nombres_apellidos}.${msgExtra}${provManual.mensaje}`,
     };
   } catch (err) {
     return {
